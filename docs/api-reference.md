@@ -740,7 +740,7 @@ Set by the service, not sent by the caller:
 
 | Claim | Used by | Meaning |
 |---|---|---|
-| `cce_insights_menus` | Insights UI | Its sidebar. Each value is a menu key, which the UI looks up in its own list of label, icon and path |
+| `cce_insights_menus` | Insights UI | Its sidebar. Each value is a menu key, which the UI looks up in its own list of label, icon and path. Keycloak does not keep the order of the values; the UI orders them by its own list |
 | `cce_admin_menus` | Admin console | Its tabs, the same way |
 | `realm_access.roles` | Gateway | The roles it matches against `api_permissions` |
 | `facility_scope` | Services | The user's `facility_scope` attribute |
