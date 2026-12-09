@@ -79,7 +79,8 @@ development only.
 `JWT_ROLES_CLAIM_PATH` must have the same value here and on gateway-service:
 
 - `realm_access.roles` → roles are realm roles.
-- `resource_access.<client>.roles` → roles are client roles on that client (for example `resource_access.gateway-service.roles`).
+- `resource_access.<client>.roles` → roles are client roles on that client (for example `resource_access.cce-gateway.roles`,
+  the default of gateway-service `release-2.1.0`).
 - Any other value stops the service at startup.
 
 If the two services disagree, a role assigned in the console is not the role the gateway checks, and users are refused at the
@@ -127,9 +128,32 @@ Never write the secret into a file in the repository; supply it from the environ
 
 ## Gateway reload
 
-This service never calls gateway-service. Saving a role's permissions writes only the `api_permissions` rows; Keycloak is not
-changed. Every gateway replica re-reads `api_permissions` on its own timer, so a change takes effect at the next reload with no
-restart. The interval is a gateway-service setting; see that service's configuration.
+As built in gateway-service `release-2.1.0` (`DatabasePermissionLoaderService`):
+
+- Each gateway replica keeps the `api_permissions` rules in memory. It loads them at startup, then again every
+  `PERMISSIONS_REFRESH_INTERVAL` (default `5m`), counted from the end of the previous read.
+- So a changed rule applies on every replica within one interval, with no restart. Replicas reload on their own, so for up
+  to one interval some replicas can still use the old rules.
+- A failed or empty read keeps the rules already loaded. The gateway has no endpoint to start a reload.
+- This service never calls gateway-service. Saving a role's permissions writes only the `api_permissions` rows; Keycloak is
+  not changed.
+
+### The gateway's Keycloak role sync
+
+`release-2.1.0` also keeps Keycloak roles in step with `api_permissions`. The sync is on by default
+(`KEYCLOAK_ROLE_SYNC_ENABLED=true`) and works once `KEYCLOAK_ROLE_SYNC_CLIENT_SECRET` is set. After each reload it makes the
+client roles of `KEYCLOAK_ROLES_CLIENT_ID` (default `cce-gateway`) match the permission names:
+
+- it creates a role for each permission name that has none;
+- it rewrites a role's description to the list of its rules;
+- it deletes every client role on that client that has no rows, and Keycloak takes that role away from every user.
+
+This clashes with the admin module when console roles are client roles on the same client
+(`JWT_ROLES_CLAIM_PATH=resource_access.cce-gateway.roles`). A role created in the console has no rules yet, so the gateway
+deletes it at its next reload, and a description edited in the console is overwritten. Set `KEYCLOAK_ROLE_SYNC_ENABLED=false`
+on the gateway wherever the admin module manages roles, until this is agreed with the gateway team
+([architecture-overview.md §11](architecture-overview.md#11-open-items)). The dev environment runs `release-2.1.0` with the
+sync on.
 
 ## CI
 

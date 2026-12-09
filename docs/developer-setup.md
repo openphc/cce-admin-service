@@ -160,7 +160,7 @@ Other providers are listed in the script header.
 You only need the gateway to try gateway-level permissions or the Protocols page. This service never calls it.
 
 When you save a role's permissions, the service writes only the `api_permissions` rows. The gateway re-reads them on its own
-timer, so no restart is needed.
+timer (`PERMISSIONS_REFRESH_INTERVAL`), so no restart is needed.
 
 `gateway-service` is not in the compose stack, and its defaults point at another database and Keycloak. Build it once
 (`cd ../gateway-service && ./gradlew bootJar`), then:

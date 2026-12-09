@@ -113,7 +113,7 @@ row.
 ## Flow 4 — Permission replacement
 
 `PUT /admin/v1/roles/:id/permissions`. The service never calls gateway-service; each gateway replica re-reads
-`api_permissions` on its own timer, so no restart is needed.
+`api_permissions` every `PERMISSIONS_REFRESH_INTERVAL` (5 minutes by default), so no restart is needed.
 
 ```mermaid
 flowchart TD

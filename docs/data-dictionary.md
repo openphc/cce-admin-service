@@ -60,7 +60,7 @@ The tables have no foreign keys, to each other or to anything else. They point a
 ## 3. `api_permissions`: gateway rules
 
 Each row is one rule: a role may call one HTTP method on one URL pattern. This is the hard control on access: the gateway keeps
-the rules in memory, reloads them on a timer set in its own configuration, and refuses any call no rule allows.
+the rules in memory, reloads them every `PERMISSIONS_REFRESH_INTERVAL` (5 minutes by default), and refuses any call no rule allows.
 
 **This table belongs to the gateway.** Its migration creates it. This service only reads and writes rows, so never add or rename
 columns here without checking the gateway first.

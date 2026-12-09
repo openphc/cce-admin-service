@@ -640,8 +640,9 @@ Then, in one database transaction, rows are compared on `(httpMethod, uriPattern
 description and category; removed rows are deleted; new rows are inserted. `ROLE_PERMISSIONS_UPDATED` is audited. Keycloak is
 only read, never changed: the rules live only in the table, and the role is joined to them by its name.
 
-The service never calls gateway-service. Each gateway replica re-reads `api_permissions` on its own timer, so a changed rule
-reaches every replica at its next reload, with no restart.
+The service never calls gateway-service. Each gateway replica re-reads `api_permissions` every `PERMISSIONS_REFRESH_INTERVAL` (5 minutes by default), so a
+changed rule reaches every replica within that interval, with no restart
+([deployment-guide.md](deployment-guide.md#gateway-reload)).
 
 `200` with `{ "data": { "permissions": [...] } }`, the complete set as saved. See
 [flow-diagrams.md Flow 4](flow-diagrams.md#flow-4--permission-replacement).
