@@ -19,7 +19,7 @@ How to deploy `cce-admin-service` (and the console that uses it, `cce-admin-ui`)
 
 | Component | Build | Port |
 |---|---|---|
-| `cce-admin-service` | `mvn package` → `target/cce-admin-service-0.1.0-SNAPSHOT.jar` (Spring Boot 3.3.5, Java 21), run with `java -jar` | `8085` |
+| `cce-admin-service` | `./gradlew build` → `build/libs/cce-admin-service-0.1.0-SNAPSHOT.jar` (Spring Boot 4.2.0, Java 21), run with `java -jar` | `8085` |
 | `cce-admin-ui` | `npm run build` (`tsc -b` then Vite) → static assets | `3002` in dev |
 
 This repository has no Dockerfile; the container image is built by the platform's own pipeline.
@@ -191,7 +191,7 @@ name, so this does not matter; on a single host, set `SERVER_PORT` on one of the
 
 Jenkins CI. Required before merge, not only before deploy:
 
-- `mvn verify` (service) and `npm run build` / `npm run lint` (UI) pass.
+- `./gradlew build` (service: tests, plus the JaCoCo report at `build/reports/jacoco/test/`) and `npm run build` / `npm run lint` (UI) pass.
 - No secrets, `.env` files or Keycloak exports committed.
 - Tests cover the happy path and at least one error code per endpoint or screen touched.
 

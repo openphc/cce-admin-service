@@ -8,7 +8,7 @@ request is handled, and then the details.
 System-wide context (why the services are split, how they coordinate) is in the **cce-common-util** repository's
 [Architecture Overview](../../cce-common-util/docs/architecture-overview.md).
 
-**At a glance:** Spring Boot 3.3.5, Java 21, port 8085, base path `/admin/v1`, 17 operations over 10 paths (users 7,
+**At a glance:** Spring Boot 4.2.0 (Jackson 3), Java 21, built with Gradle, port 8085, base path `/admin/v1`, 17 operations over 10 paths (users 7,
 roles 9, and `/health`).
 
 Related: [api-reference.md](api-reference.md) (every endpoint), [data-dictionary.md](data-dictionary.md) (the two
@@ -233,6 +233,10 @@ realm roles. Without a secret it falls back to Keycloak's `admin` user, which is
 
 **Timeouts.** Every call has a 5 s connect and 20 s read timeout. A failed or timed-out call answers
 `502 KEYCLOAK_ERROR`, so a slow Keycloak never leaves a request hanging.
+
+**Client library.** The service uses `keycloak-admin-client-jackson3`, the Jackson 3 build of Keycloak's admin
+client, as gateway-service does. Because the service builds its own RESTEasy client (for the timeouts above), it registers
+the library's `JacksonProvider3` on it; without it every Keycloak call fails to read the JSON reply.
 
 **Emails** (invitation, password reset, email verification) are sent by Keycloak, so the realm needs working SMTP.
 UAT and production have it. Locally, `scripts/setup-local-mail.sh` points the realm at Mailpit

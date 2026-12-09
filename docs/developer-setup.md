@@ -12,7 +12,7 @@ How to run `cce-admin-service` and the admin console `cce-admin-ui` on your mach
 
 ## Prerequisites
 
-- Java 21, Maven
+- Java 21 (Gradle comes with the repository: use `./gradlew`, no separate install)
 - Node 20+, npm 10+
 - Docker (for the shared local Postgres and Keycloak)
 - Python 3 (for the realm setup script)
@@ -53,7 +53,7 @@ Check: `psql -h localhost -U cce_user -d ccedb -c '\dt'` lists the platform's ta
 ## 2. Backend — `cce-admin-service`
 
 ```bash
-mvn spring-boot:run
+./gradlew bootRun
 ```
 
 Runs the Flyway migrations against the configured database, then serves on port `8085` under `/admin/v1`.
@@ -77,7 +77,7 @@ The full list, with the Keycloak and invitation settings, is in
 
 > **Use your own database when working on a branch.** Flyway migrates whatever `DATABASE_URL` points at, and the shared `ccedb`
 > is the demo database. Work on a copy (for example `createdb -T ccedb ccedb_mybranch`) and set
-> `DATABASE_URL=jdbc:postgresql://localhost:5432/ccedb_mybranch` for the service **and for `mvn test`**.
+> `DATABASE_URL=jdbc:postgresql://localhost:5432/ccedb_mybranch` for the service **and for `./gradlew test`**.
 
 **Who may call what.** On every request the service reads the caller's roles from Keycloak (by the token's `sub`, in the place
 `JWT_ROLES_CLAIM_PATH` names). Everything under `/admin/v1` except `/health` needs
@@ -193,7 +193,7 @@ and retire only that copy (retiring the real one stops it matching events).
 Unit and integration tests:
 
 ```bash
-DATABASE_URL=jdbc:postgresql://localhost:5432/<your own database> mvn test
+DATABASE_URL=jdbc:postgresql://localhost:5432/<your own database> ./gradlew test
 ```
 
 Stop any service you started on the same port first. The tests need Postgres but not Keycloak: they use an in-memory Keycloak
