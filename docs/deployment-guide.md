@@ -184,7 +184,7 @@ There is no UI path to create the first admin, so the order matters:
 1. **Prepare the realm**: [Keycloak realm setup](#keycloak-realm-setup-once-per-environment) above, and `JWT_ROLES_CLAIM_PATH`
    set the same here and on gateway-service.
 2. **Start the service.** Flyway runs V1 and V2. They create `admin_audit_log` and seed the `api_permissions` rows `SUPER_ADMIN`
-   needs (`/admin/v1/**`, `/admin/v1/me`, the protocol calls). At startup the service also
+   needs (`/admin/v1/**` and the protocol calls). At startup the service also
    makes sure `SUPER_ADMIN` exists in Keycloak as a system console role, creates the 10 menu roles `menu-<key>` and gives
    `SUPER_ADMIN` every menu. Both steps are best effort: a failure is logged and retried at the next start.
 3. **Create the first `SUPER_ADMIN` user.** Create the user in Keycloak, then run `scripts/bootstrap-admin.sh <email>` with
@@ -213,6 +213,6 @@ match), so nothing changes by accident. To move such a database over:
 3. **Drop the history table:** `DROP TABLE flyway_schema_history_admin;`. No other table is touched.
 4. **Start the current version.** Flyway baselines at `0` and runs `V1` and `V2`. Both find everything in place and change nothing.
 
-5. **Remove the rule for an endpoint that no longer exists.** Older releases seeded a `SUPER_ADMIN` rule for
-   `GET /admin/v1/me/menus`:
-   `DELETE FROM api_permissions WHERE permission_name = 'SUPER_ADMIN' AND uri_pattern = '/admin/v1/me/menus';`
+5. **Remove the rules for endpoints that no longer exist.** Older releases seeded `SUPER_ADMIN` rules for
+   `GET /admin/v1/me` and `GET /admin/v1/me/menus`, and an admin may have added `GET /admin/v1/me` to other roles:
+   `DELETE FROM api_permissions WHERE http_method = 'GET' AND uri_pattern IN ('/admin/v1/me', '/admin/v1/me/menus');`

@@ -6,7 +6,7 @@ This document is the contract of the service: every endpoint, its fields, its ru
 behind each rule. The service serves no Swagger UI or OpenAPI spec
 ([architecture-overview.md §10.6](architecture-overview.md#106-no-swagger)).
 
-The service has 19 operations over 12 paths: 7 on users, 9 on roles, plus `GET /me`, `GET /menus` and `GET /health`.
+The service has 17 operations over 10 paths: 7 on users, 9 on roles, plus `GET /health`.
 
 Keycloak is the only store of users, roles and menus. The service's database holds only the gateway rules
 (`api_permissions`) and the audit log (`admin_audit_log`). See [data-dictionary.md](data-dictionary.md) for their columns, and
@@ -17,9 +17,7 @@ Keycloak is the only store of users, roles and menus. The service's database hol
 - [Who can call what](#who-can-call-what)
 - [Response envelope](#response-envelope)
 - [Error codes](#error-codes)
-- [Current user](#current-user)
-  - [`GET /me`](#get-me)
-  - [Menus are in the login token](#menus-are-in-the-login-token)
+- [Menus are in the login token](#menus-are-in-the-login-token)
 - [Users](#users)
   - [`GET /admin/v1/users`](#get-adminv1users)
   - [`POST /admin/v1/users`](#post-adminv1users)
@@ -38,7 +36,7 @@ Keycloak is the only store of users, roles and menus. The service's database hol
   - [`DELETE /admin/v1/roles/:id`](#delete-adminv1rolesid)
   - [`GET /admin/v1/roles/:id/menus`, `PUT /admin/v1/roles/:id/menus`](#get-adminv1rolesidmenus-put-adminv1rolesidmenus)
   - [`GET /admin/v1/roles/:id/permissions`, `PUT /admin/v1/roles/:id/permissions`](#get-adminv1rolesidpermissions-put-adminv1rolesidpermissions)
-- [Menus](#menus)
+- [Menu keys](#menu-keys)
 - [Payload reference: what each field becomes in Keycloak](#payload-reference-what-each-field-becomes-in-keycloak)
 - [Health](#health)
   - [`GET /admin/v1/health`](#get-adminv1health)
@@ -55,12 +53,12 @@ JWT again on its own and applies its own role check, so it never relies on the g
 | Endpoints | Required | Otherwise |
 |---|---|---|
 | `/admin/v1/health` | nothing | |
-| `/admin/v1/me` | a valid token whose user exists and is enabled in Keycloak (no role needed) | `401` / `403` |
-| every other `/admin/v1/**` path (users, roles, menus, permissions) | the same, plus the `SUPER_ADMIN` role | `401` / `403 FORBIDDEN` |
+| every other `/admin/v1/**` path (users, and roles with their menus and permissions) | a valid token whose user exists and is enabled in Keycloak, and the `SUPER_ADMIN` role | `401` / `403 FORBIDDEN` |
 
 The role check uses the console roles **Keycloak holds for the caller**, read from Keycloak on every request by the token's
 `sub`, not the role claim inside the token. So a deactivation or a role change applies to this service from the caller's next
-request.
+request. A token whose subject is no Keycloak user, or whose user is disabled, gets `403` before any endpoint runs. If Keycloak
+cannot be read, the answer is `502 KEYCLOAK_ERROR`.
 
 `JWT_ROLES_CLAIM_PATH` (default `realm_access.roles`) says where the roles live in Keycloak: realm roles, or
 `resource_access.<client>.roles` for the client roles of one client. Any other value stops the service at startup.
@@ -95,7 +93,8 @@ Error:
 | 401 | `UNAUTHENTICATED` | Missing, invalid or expired token |
 | 403 | `FORBIDDEN` | The caller is not `SUPER_ADMIN` (management endpoints), is disabled in Keycloak, or the token's subject is no Keycloak user |
 | 404 | `USER_NOT_FOUND` / `ROLE_NOT_FOUND` / `MENU_NOT_FOUND` | Unknown user id, role id or menu key |
-| 405 | `METHOD_NOT_ALLOWED` | The path exists but not with that method (for example `POST /menus`) |
+| 404 | `NOT_FOUND` | A path the service does not have, for example the removed `GET /me` and `GET /menus` |
+| 405 | `METHOD_NOT_ALLOWED` | The path exists but not with that method (for example `DELETE /users/:id`) |
 | 409 | `DUPLICATE_ROLE_NAME` | Keycloak already has a role of that name |
 | 409 | `ROLE_NAME_RESERVED` | `api_permissions` already holds rows under that name |
 | 409 | `EMAIL_IN_USE` / `USERNAME_IN_USE` | Another user already has that email or username (any letter case) |
@@ -113,47 +112,26 @@ One exception handler (`GlobalExceptionHandler`) maps each domain exception to e
 
 ---
 
-## Current user
+## Menus are in the login token
 
 [Back to contents](#contents)
 
-### `GET /me`
+This service has no "me" endpoint. Each console reads what it needs about the signed-in user from the login token:
 
-The caller's own profile. Any signed-in user who is enabled in Keycloak may call it; no role is needed.
+- the username from `preferred_username`, shown in the header;
+- the user's Keycloak id from `sub` (the admin console compares it with a user's id to hide Deactivate on the user's own
+  account);
+- the menus: Keycloak puts the menu roles `menu-<key>` that the user's console roles contain into
+  `resource_access.<client>.roles` (`cce-insights-ui` for Insights menus, `cce-admin-ui` for the admin console's tabs).
 
-```json
-{ "data": { "id": "...", "username": "...", "roles": ["FACILITY_ADMIN"], "facilityScope": "..." } }
-```
-
-- `id` is the caller's Keycloak user id.
-- `roles` is a list of role **names**: the console roles (flagged `cce_console_role` in Keycloak, see
-  [architecture-overview.md §3.2](architecture-overview.md#32-roles)) that Keycloak holds for the caller. It is not the raw
-  JWT claim, which also carries Keycloak's own roles (`default-roles-cce`, `offline_access`, `uma_authorization`).
-- `facilityScope` comes from the token's `facility_scope` claim (the Keycloak user attribute `facility_scope`, mapped into the
-  token by the realm's `cce-profile` scope). It is `null` when the token has no such claim.
-
-The service looks the caller up in Keycloak by the token's `sub` on every request. A token whose subject is no Keycloak user,
-or whose user is disabled, gets `403` before any endpoint runs. If Keycloak cannot be read, the answer is
-`502 KEYCLOAK_ERROR`. A user with no console role is not refused here: `/me` answers `200` with `roles: []`. Only the
-management endpoints refuse them.
-
-The service records no logins (Keycloak owns sign-ins), so there is no `lastLoginAt`. The Users list shows a
-"needs attention" state instead; see [`attention`](#attention).
-
-### Menus are in the login token
-
-This service has no "my menus" endpoint. Each console draws its sidebar from the user's login token: Keycloak puts the menu
-roles `menu-<key>` that the user's console roles contain into `resource_access.<client>.roles` (`cce-insights-ui` for
-Insights menus, `cce-admin-ui` for the admin console's tabs). Each console keeps its own fixed list of label, icon, path and
-order per key, the same list `GET /menus` returns. So a sidebar still works when this service is down, and it never disagrees
-with what the gateway lets the user call.
+Each console keeps its own fixed list of label, icon, path and order per key, with the same keys as the service (see
+[Menu keys](#menu-keys)). So a sidebar
+and header still work when this service is down, and the sidebar never disagrees with what the gateway lets the user call. A
+role needs no gateway rule of this service to open a console; it needs rules only for the calls behind its tabs.
 
 A role or menu change reaches a user at their next token renewal or sign-in. How long a token lives is a realm setting; both
 consoles renew the token when their browser tab regains focus, at most every 30 seconds. Which menus a role holds is set with
 `PUT /roles/:id/menus`.
-
-A role needs the gateway rule `GET /admin/v1/me` only if its console calls `/me` (the admin console does). Insights needs no
-rule of this service for its sidebar.
 
 ---
 
@@ -416,7 +394,8 @@ set; for other users it is on their detail page.
 ### `attention`
 
 `attention` tells the console that a user may need a resend. It is `null` when nothing needs attention, and always `null` for a
-disabled user. It is worked out from Keycloak:
+disabled user. The service records no logins (Keycloak owns sign-ins), so there is no `lastLoginAt`; `attention` is what the
+Users list shows instead. It is worked out from Keycloak:
 
 | Value | Meaning |
 |---|---|
@@ -552,8 +531,8 @@ client role `menu-<key>` on its console's client (`cce-insights-ui` for Insights
 by `KEYCLOAK_INSIGHTS_MENU_CLIENT_ID` and `KEYCLOAK_ADMIN_MENU_CLIENT_ID`). The role **contains** the menu role of each of its
 menus (a composite role), so Keycloak puts them in the login token of every user who holds the role.
 
-`GET` returns the role's menu keys in catalog order. It reads the role's composites on both menu clients. Labels come from
-`GET /menus`.
+`GET` returns the role's menu keys in catalog order. It reads the role's composites on both menu clients. The admin console
+shows the labels from its own copy of the list ([Menu keys](#menu-keys)).
 
 ```json
 { "data": { "menuKeys": ["dashboard", "facilities"] } }
@@ -656,40 +635,31 @@ changed rule reaches every replica within that interval, with no restart
 
 ---
 
-## Menus
+## Menu keys
 
 [Back to contents](#contents)
 
-`/admin/v1/menus`
+There is no menus endpoint. The list of menus a role can be given is fixed in code, because each menu opens a screen that must
+exist in a console's code: it changes with a release, not on a screen. The service keeps it in `MenuCatalog` to check
+`PUT /roles/:id/menus` and to create the `menu-<key>` roles in Keycloak at startup. Each console keeps its own copy: the admin
+console all 10 (for the tick boxes on a role's Menus tab and the chips on the Roles list), Insights its 7.
 
-| Method | Path | Purpose |
-|---|---|---|
-| `GET` | `/` | The menus a role can be given (read-only) |
-
-**The catalog is fixed in code.** Each menu opens a screen that must exist in a console's code, so the list (keys, labels,
-paths, icons and order) changes with a release, not on a screen. Other methods on this path answer `405 METHOD_NOT_ALLOWED`.
-Which menus each role holds is set with `PUT /roles/:id/menus`.
-
-`GET` returns the whole catalog, not filtered by the caller's roles (a user's own menus are in their login token): the
-7 Insights menus first, then the admin console's 3 tabs, each in sidebar order. It is a flat list. Each entry is
-`{ menuKey, console, label, path, icon, sortOrder }`, where `console` is `INSIGHTS` or `ADMIN` and `sortOrder` is the position
-within its console.
-
-| `menuKey` | `console` | `label` | `path` |
+| Key | Console | Label | Path |
 |---|---|---|---|
-| `dashboard` | INSIGHTS | Dashboard | `/` |
-| `facilities` | INSIGHTS | Facilities | `/facilities` |
-| `compliance` | INSIGHTS | Compliance | `/compliance` |
-| `deviations` | INSIGHTS | Deviations | `/deviations` |
-| `patients` | INSIGHTS | Patients | `/compliance/patients` |
-| `events` | INSIGHTS | Events | `/events` |
-| `ingestion` | INSIGHTS | Ingestion | `/ingestion` |
-| `admin-users` | ADMIN | Users | `/users` |
-| `admin-roles` | ADMIN | Roles | `/roles` |
-| `admin-protocols` | ADMIN | Protocols | `/protocols` |
+| `dashboard` | Insights | Dashboard | `/` |
+| `facilities` | Insights | Facilities | `/facilities` |
+| `compliance` | Insights | Compliance | `/compliance` |
+| `deviations` | Insights | Deviations | `/deviations` |
+| `patients` | Insights | Patients | `/compliance/patients` |
+| `events` | Insights | Events | `/events` |
+| `ingestion` | Insights | Ingestion | `/ingestion` |
+| `admin-users` | Admin console | Users | `/users` |
+| `admin-roles` | Admin console | Roles | `/roles` |
+| `admin-protocols` | Admin console | Protocols | `/protocols` |
 
-Any key not in this table is `404 MENU_NOT_FOUND` in `PUT /roles/:id/menus`. The admin console reads the labels from
-`GET /menus`. Like everything under `/admin/v1` except `/me` and `/health`, it needs `SUPER_ADMIN`.
+Any key not in this table is `404 MENU_NOT_FOUND` in `PUT /roles/:id/menus`. **Adding or renaming a menu** changes
+`MenuCatalog` and each console's copy in the same release; a key missing from the admin console gets no tick box, and a key
+missing from the service cannot be saved.
 
 ---
 
@@ -731,7 +701,7 @@ here only to show the values.
 | `name` | Required. `UPPER_SNAKE_CASE`, starting with a letter, at most 100. Examples `FACILITY_ADMIN`, `PROTOCOL_VIEWER` | `POST /roles` | Keycloak role, field `name` | The role's identity. Permanent. Also the `permission_name` of its gateway rules |
 | `displayName` | Required. Free text, at most 150 | `POST` / `PUT /roles` | Keycloak role attribute `cce_display_name` (also copied to the role's `description`) | What the consoles show |
 | `description` | Optional. Free text | `POST` / `PUT /roles` | Keycloak role attribute `cce_description` | Longer text for the role |
-| `menuKeys` | Any of the 10 keys from `GET /menus`: `dashboard`, `facilities`, `compliance`, `deviations`, `patients`, `events`, `ingestion` (Insights), `admin-users`, `admin-roles`, `admin-protocols` (admin console). `[]` clears them | `PUT /roles/:id/menus` | Keycloak client roles `menu-<key>` inside the role (composites), on `cce-insights-ui` or `cce-admin-ui` | The menus users with this role see. They reach the token in `resource_access.<client>.roles` |
+| `menuKeys` | Any of the 10 keys in [Menu keys](#menu-keys): `dashboard`, `facilities`, `compliance`, `deviations`, `patients`, `events`, `ingestion` (Insights), `admin-users`, `admin-roles`, `admin-protocols` (admin console). `[]` clears them | `PUT /roles/:id/menus` | Keycloak client roles `menu-<key>` inside the role (composites), on `cce-insights-ui` or `cce-admin-ui` | The menus users with this role see. They reach the token in `resource_access.<client>.roles` |
 | `permissions[]` | A list of rules, `[]` for none. See the four fields below | `PUT /roles/:id/permissions` | **Database**, table `api_permissions`, not Keycloak | The API calls this role may make |
 | `permissions[].httpMethod` | `GET`, `POST`, `PUT`, `PATCH` or `DELETE` | same | `http_method` | The method the rule allows |
 | `permissions[].uriPattern` | Required. Starts with `/`, no spaces, at most 512. `*` matches one path segment, `**` matches several. Example `/v1/protocol/protocol-definitions/*` | same | `uri_pattern` | The path the rule allows |
@@ -812,7 +782,7 @@ Not offered: delete, rebuild-index, action definitions. Full request and respons
 
 A role can use them only if it has the **Protocols** menu **and** gateway rules allowing the calls. `SUPER_ADMIN` gets the menu
 at startup and the rules from the seed migration V2 (`GET` and `POST /v1/protocol/protocol-definitions/**`). For any other
-role, a `SUPER_ADMIN` gives it the Protocols menu and adds three rules on the role's Permissions tab: `GET /admin/v1/me`, and
+role, a `SUPER_ADMIN` gives it the Protocols menu and adds two rules on the role's Permissions tab:
 `GET` and `POST /v1/protocol/protocol-definitions/**`. See
 [architecture-overview.md §7](architecture-overview.md#7-protocol-management) and
 [deployment-guide.md](deployment-guide.md#protocol-management).

@@ -161,7 +161,6 @@ The rows `V2` adds, all with `permission_name` `SUPER_ADMIN`:
 
 | `http_method` | `uri_pattern` | `resource_category` |
 |---|---|---|
-| `GET` | `/admin/v1/me` | `Admin` |
 | `GET`, `POST`, `PUT`, `PATCH`, `DELETE` | `/admin/v1/**` | `Admin` |
 | `GET`, `POST` | `/v1/protocol/protocol-definitions/**` | `Protocol` |
 

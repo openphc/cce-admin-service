@@ -78,8 +78,8 @@ The full list, with the Keycloak and invitation settings, is in
 > `DATABASE_URL=jdbc:postgresql://localhost:5432/ccedb_mybranch` for the service **and for `mvn test`**.
 
 **Who may call what.** On every request the service reads the caller's roles from Keycloak (by the token's `sub`, in the place
-`JWT_ROLES_CLAIM_PATH` names). Only `/me` is open to any signed-in, enabled user; everything else under `/admin/v1` needs
-`SUPER_ADMIN`. A user without it gets `403` on `/admin/v1/users`, `/roles` and `/menus` even when calling the service
+`JWT_ROLES_CLAIM_PATH` names). Everything under `/admin/v1` except `/health` needs
+`SUPER_ADMIN`. A user without it gets `403` on `/admin/v1/users` and `/roles` even when calling the service
 directly, past the gateway.
 
 Package layout and testing approach: [architecture-overview.md](architecture-overview.md).

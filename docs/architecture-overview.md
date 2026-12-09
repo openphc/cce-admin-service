@@ -8,8 +8,8 @@ request is handled, and then the details.
 System-wide context (why the services are split, how they coordinate) is in the **cce-common-util** repository's
 [Architecture Overview](../../cce-common-util/docs/architecture-overview.md).
 
-**At a glance:** Spring Boot 3.3.5, Java 21, port 8085, base path `/admin/v1`, 19 operations over 12 paths (users 7,
-roles 9, and `/me`, `/menus`, `/health`).
+**At a glance:** Spring Boot 3.3.5, Java 21, port 8085, base path `/admin/v1`, 17 operations over 10 paths (users 7,
+roles 9, and `/health`).
 
 Related: [api-reference.md](api-reference.md) (every endpoint), [data-dictionary.md](data-dictionary.md) (the two
 database tables), [flow-diagrams.md](flow-diagrams.md) (step-by-step flows), [deployment-guide.md](deployment-guide.md).
@@ -116,7 +116,9 @@ but their names count as taken.
 ### 3.3 Menus
 
 The list of menus is fixed in code (`MenuCatalog`: 10 menus, 7 for Insights and 3 admin tabs, each with key, label,
-path, icon and order). `GET /menus` serves it read-only, and each console keeps its own copy of labels, icons and order.
+path, icon and order). No endpoint serves it: each console keeps its own copy, the admin console all 10 (for a role's Menus
+tab) and Insights its 7. Adding or renaming a menu changes `MenuCatalog` and the console copies in the same release
+([api-reference.md](api-reference.md#menu-keys)).
 
 - **A menu is a Keycloak client role** named `menu-<key>`, on its console's client (`cce-insights-ui` or
   `cce-admin-ui`).
@@ -186,8 +188,7 @@ sequenceDiagram
 | Endpoints | Required |
 |---|---|
 | `/admin/v1/health` | nothing |
-| `/admin/v1/me` | any signed-in user who exists and is enabled in Keycloak |
-| everything else under `/admin/v1/**` | `SUPER_ADMIN` |
+| everything else under `/admin/v1/**` | a signed-in user who exists and is enabled in Keycloak, with `SUPER_ADMIN` |
 
 The service checks the token and the caller's roles itself, even though the gateway already did:
 
@@ -269,8 +270,7 @@ Loading or retiring a protocol definition changes clinical matching, so only cho
 - **Any other role** can be made a protocol manager by a `SUPER_ADMIN`:
   1. Create the role.
   2. On its **Menus** tab, tick **Protocols**.
-  3. On its **Permissions** tab, add `GET /admin/v1/me` (the console's profile call), and `GET` and
-     `POST /v1/protocol/protocol-definitions/**` (retire is a `POST`).
+  3. On its **Permissions** tab, add `GET` and `POST /v1/protocol/protocol-definitions/**` (retire is a `POST`).
   4. Give the role to users.
 
 A role with the tab but without the rules sees the tab and gets "your role isn't allowed"; a role with the rules but
@@ -310,7 +310,7 @@ Locally, `cce-protocol-service` runs on port 8091, and `scripts/run-gateway-loca
 
 **The first `SUPER_ADMIN`.** It cannot be created through the console it unlocks, so it is set up in three parts:
 
-1. The migration `V2__seed_super_admin_permissions.sql` adds `SUPER_ADMIN`'s gateway rules: `GET /admin/v1/me`, every
+1. The migration `V2__seed_super_admin_permissions.sql` adds `SUPER_ADMIN`'s gateway rules: every
    method on `/admin/v1/**`, and `GET`/`POST /v1/protocol/protocol-definitions/**`.
 2. At startup, `RoleBootstrap` makes sure the `SUPER_ADMIN` role exists in Keycloak as a system role, and
    `MenuRoleProvisioner` gives it every menu.
@@ -318,7 +318,8 @@ Locally, `cce-protocol-service` runs on port 8091, and `scripts/run-gateway-loca
    account and marks it a system account, so no other admin can lock it out. It talks only to Keycloak, is safe to
    re-run, and is also the recovery tool. No named admin is ever put in a migration.
 
-Every other role that should open the admin console needs its own `GET /admin/v1/me` rule ([§7](#7-protocol-management)).
+Any other role opens the admin console with no gateway rule of its own: the sidebar and header come from the login token.
+It needs rules only for the calls behind its tabs ([§7](#7-protocol-management)).
 
 **Database.** The service uses database `ccedb`, schema `public`, shared with the other CCE services
 ([§10.3](#103-one-shared-database)). Flyway creates `admin_audit_log` and adds `SUPER_ADMIN`'s rules at startup.
@@ -337,7 +338,7 @@ controller/   HTTP only: request and response shapes, status codes
 service/      business rules and transactions
 repository/   database access (api_permissions, admin_audit_log)
 entity/       the two tables, plus Role (a plain class: roles live in Keycloak)
-security/     token checks and the current user
+security/     token checks and reading the caller from Keycloak
 client/       every call to Keycloak
 audit/        the only code that writes admin_audit_log
 config/       Spring configuration
@@ -411,6 +412,12 @@ The service serves no Swagger UI or OpenAPI spec. [api-reference.md](api-referen
 
 Reason: no other CCE service (gateway, protocol, matcher, collector, insights) serves one, a generated spec with no
 annotations adds little to the API reference, and it would be one more set of paths open without a token.
+
+### 10.7 No profile or menus endpoint
+
+There is no `GET /me`, `GET /me/menus` or `GET /menus`. Each console reads the signed-in user (`preferred_username`,
+`sub`) and their menus from the login token, and keeps the list of menus in its own code ([§3.3](#33-menus)). The
+consoles make fewer calls, and their sidebar and header work when this service is down.
 
 ---
 

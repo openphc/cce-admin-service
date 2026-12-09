@@ -27,7 +27,7 @@ gateway → admin-service sequence diagram. Every flow below starts after these 
    `cce_console_role` count; Keycloak's own roles (`default-roles-*`) and roles made by hand are ignored.
    - No such user, or a disabled one: `403 FORBIDDEN`.
    - Keycloak cannot be read: `502 KEYCLOAK_ERROR`.
-3. **Role.** `/me` needs no role. Every other endpoint needs `SUPER_ADMIN` among those Keycloak roles
+3. **Role.** Every endpoint needs `SUPER_ADMIN` among those Keycloak roles
    (`SuperAdminAuthorizationManager`); otherwise `403 FORBIDDEN`.
 
 The service keeps no copy of the user: the id is the Keycloak id, the audit row's actor snapshot comes from this lookup, and
