@@ -52,7 +52,8 @@ flowchart TD
     F -->|fails| G["502 KEYCLOAK_ERROR — no audit row<br/>(after a timeout the account may exist anyway, see note)"]
     F -->|succeeds| H["set attribute facility_scope (only if given),<br/>then assign the roles"]
     H -->|fails| I["delete the account again (best effort),<br/>audit USER_PROVISIONING_FAILED in its own transaction,<br/>entity_id = Keycloak account id — 502 KEYCLOAK_ERROR"]
-    H -->|succeeds| J["audit USER_CREATED (entity_id = Keycloak id)"]
+    H -->|succeeds| H2["write the menu copy cce_insights_menus / cce_admin_menus<br/>(a failure is only logged; the next re-sync writes it)"]
+    H2 --> J["audit USER_CREATED (entity_id = Keycloak id)"]
     J --> K["send VERIFY_EMAIL + UPDATE_PASSWORD<br/>action email (72 h link)"]
     K -->|send fails| L["201 Created with a warning: invitation not sent<br/>audit row gets inviteEmailSent:false; attention = INVITE_EXPIRED"]
     K -->|succeeds| N["stamp attribute cce_invite_sent_at<br/>(a failure to stamp is only logged)"]
@@ -94,7 +95,8 @@ flowchart TD
     F3 -->|yes| F4["409 LAST_SUPER_ADMIN — nothing changed"]
     F3 -->|no| H["Keycloak: assign ONLY the added roles, then remove ONLY the removed roles"]
     H -->|a call fails| I["reverse the calls already applied (best effort) — 502 KEYCLOAK_ERROR, no audit row"]
-    H -->|succeeds| J["audit USER_ROLES_UPDATED — 200"]
+    H -->|succeeds| J["audit USER_ROLES_UPDATED"]
+    J --> J2["rewrite the user's menu copy (a failure is only logged;<br/>the next re-sync writes it) — 200"]
     I -->|a reversal failed too| M["USER_SYNC_FAILED audit row, own transaction"]
 ```
 
@@ -164,14 +166,18 @@ sequenceDiagram
 
     User->>UI: sign in (Keycloak, PKCE)
     UI->>KC: authorization code + PKCE
-    KC->>KC: caller's roles → the menu roles menu-key they contain
-    KC-->>UI: access token (resource_access.client.roles = menu-…)
-    UI->>UI: menu keys from the token + fixed label/icon/order list in code
+    KC->>KC: User Attribute mappers copy the user's cce_insights_menus / cce_admin_menus
+    KC-->>UI: access token (claims cce_insights_menus, cce_admin_menus)
+    UI->>UI: menu keys from its own claim + fixed label/icon/order list in code
     UI->>UI: draw the sidebar. A menu without its key is not drawn, and its screen redirects
     Note over UI,AS: no call to the admin service for menus
 
     Admin->>AS: PUT /admin/v1/roles/:id/menus
-    AS->>KC: add / remove the role's composite menu roles
+    AS->>KC: write the role's cce_menus attribute (with the audit row, in one transaction)
+    AS->>KC: list the role's holders
+    loop each holder whose menus changed
+        AS->>KC: write the user's cce_insights_menus / cce_admin_menus
+    end
     AS-->>Admin: 200 { menuKeys }
     Note over UI,KC: users see the change at their next token renewal or sign-in
 ```
@@ -179,8 +185,28 @@ sequenceDiagram
 A menu change reaches users at their next token renewal or sign-in. How long a token lives is a realm setting; both consoles
 renew the token when their browser tab regains focus, at most every 30 seconds.
 
-The admin service takes part only when an admin changes which menus a role holds (Keycloak composite roles, each change paired
-with its reversal); see [architecture-overview.md §3.3](architecture-overview.md#33-menus).
+The admin service takes part only in keeping the menus in Keycloak: the role's `cce_menus` attribute and each user's copy.
+A copy write that fails is only logged. At startup and every `MENU_SYNC_INTERVAL` (5 minutes by default) the service re-syncs
+every copy:
+
+```mermaid
+sequenceDiagram
+    participant AS as cce-admin-service (UserMenuSync)
+    participant KC as Keycloak
+
+    AS->>KC: list roles, keep those flagged cce_console_role (with cce_menus)
+    loop each console role (N)
+        AS->>KC: members of the role (up to 1000)
+    end
+    AS->>KC: list users with their attributes (up to 1000)
+    AS->>AS: each user's menus = every menu of every console role they hold, split by console
+    loop each user whose copy differs (or who holds no console role but has a copy)
+        AS->>KC: write cce_insights_menus / cce_admin_menus
+    end
+```
+
+So a copy that missed an update, or a role or attribute changed by hand in Keycloak, is right again within that interval;
+see [architecture-overview.md §3.3](architecture-overview.md#33-menus).
 
 ---
 
@@ -244,11 +270,9 @@ sequenceDiagram
         UI->>GW: GET /admin/v1/roles/:id/menus
         GW->>AS: forward
         AS->>KC: read the caller, list roles (find this one)
-        AS->>KC: composites on cce-insights-ui
-        AS->>KC: composites on cce-admin-ui
+        AS->>AS: menu keys from the role's cce_menus attribute
         AS-->>UI: 200 { data: { menuKeys } }
     end
 ```
 
-Each `GET /roles/:id/menus` reads the role's composite menu roles on both console clients, one Keycloak read per client, on
-top of the caller check and the role lookup.
+Each `GET /roles/:id/menus` reads only the caller and the role: the menus are an attribute of the role.

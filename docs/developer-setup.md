@@ -39,7 +39,9 @@ not create:
 
 1. A **public** client `cce-admin-ui` in realm `cce`, redirect URI `http://localhost:3002/*`.
 2. The realm's user attributes and the `cce-profile` client scope. Run `python3 -I scripts/setup-realm-attributes.py`
-   (safe to re-run). This is required: Keycloak refuses undeclared attributes.
+   (safe to re-run). This is required: Keycloak refuses undeclared attributes. A local realm that still has the old
+   `menu-<key>` client roles also needs the steps in
+   [deployment-guide.md, Moving menus from client roles to attributes](deployment-guide.md#moving-menus-from-client-roles-to-attributes).
 3. Optional locally: a **confidential** service-account client `cce-admin-service` with the `realm-management` roles `view-users`,
    `manage-users`, `view-realm`, `manage-clients`, plus `manage-realm` when roles are realm roles (the local default). Without it
    the service signs in as the Keycloak `admin` (the local defaults). To use it, set `KEYCLOAK_ADMIN_CLIENT_ID=cce-admin-service`
@@ -70,6 +72,7 @@ Runs the Flyway migrations against the configured database, then serves on port 
 | `JWT_ISSUER` | `http://localhost:8081/realms/cce` | Must match gateway-service |
 | `JWT_ROLES_CLAIM_PATH` | `realm_access.roles` | Must match gateway-service. `realm_access.roles` or `resource_access.<client>.roles`; anything else stops startup |
 | `KEYCLOAK_*` | see the deployment guide | Locally the defaults sign in as the Keycloak `admin` user in realm `master` |
+| `MENU_SYNC_INTERVAL` | `5m` | How often every user's menu copy is re-synced |
 | `SPRING_PROFILES_ACTIVE` | *(unset)* | Leave unset locally. With `prod` the service refuses to start unless `KEYCLOAK_ADMIN_CLIENT_SECRET` is set |
 
 The full list, with the Keycloak and invitation settings, is in
@@ -121,7 +124,6 @@ The Vite dev server forwards `/admin/v1/*` to the service on `localhost:8085`, a
 | `VITE_KEYCLOAK_URL` | `${origin}/auth` | Keycloak base URL |
 | `VITE_KEYCLOAK_REALM` | required | Same realm as the service and `cce-insights-ui` |
 | `VITE_KEYCLOAK_CLIENT_ID` | `cce-admin-ui` | Its own client, separate from `cce-insights-ui` |
-| `VITE_MENU_ROLES_CLIENT` | `cce-admin-ui` | Client whose `menu-<key>` roles in the token are the console's tabs. Must equal the service's `KEYCLOAK_ADMIN_MENU_CLIENT_ID` |
 | `VITE_API_BASE_URL` | `""` | Prefixed to `/admin/v1/*` and `/v1/protocol/*` |
 | `ADMIN_SERVICE_URL` | `http://localhost:8085` | Dev server only: where `/admin/v1` is forwarded. Set to `http://localhost:8090` to go through the gateway |
 | `PORT` | `3002` | Dev server only |

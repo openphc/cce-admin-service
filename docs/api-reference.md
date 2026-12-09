@@ -123,8 +123,9 @@ This service has no "me" endpoint. Each console reads what it needs about the si
 - the username from `preferred_username`, shown in the header;
 - the user's Keycloak id from `sub` (the admin console compares it with a user's id to hide Deactivate on the user's own
   account);
-- the menus: Keycloak puts the menu roles `menu-<key>` that the user's console roles contain into
-  `resource_access.<client>.roles` (`cce-insights-ui` for Insights menus, `cce-admin-ui` for the admin console's tabs).
+- the menus: the claims `cce_insights_menus` (Insights menus) and `cce_admin_menus` (the admin console's tabs) hold the menu
+  keys of all the user's console roles. They come from a copy this service keeps on each user
+  ([architecture-overview.md §3.3](architecture-overview.md#33-menus)).
 
 Each console keeps its own fixed list of label, icon, path and order per key, with the same keys as the service (see
 [Menu keys](#menu-keys)). So a sidebar
@@ -227,8 +228,10 @@ console shows matches what Keycloak holds.
 2. **Create the Keycloak account.** Keycloak decides duplicates: if it already has that username or email (any letter case),
    the answer is `409 USERNAME_IN_USE` / `EMAIL_IN_USE` and nothing was created.
 3. **Set the `facility_scope` attribute** (only when one is given), **then assign the roles.**
-4. **Write the audit row** `USER_CREATED`.
-5. **Send the invitation email**, then stamp the user attribute `cce_invite_sent_at`.
+4. **Write the user's menu copy** (`cce_insights_menus`, `cce_admin_menus`) from their roles' menus. A failure here is
+   only logged; the next re-sync writes it.
+5. **Write the audit row** `USER_CREATED`.
+6. **Send the invitation email**, then stamp the user attribute `cce_invite_sent_at`.
 
 There is no database transaction around the Keycloak calls; the audit row is the only database write. See
 [flow-diagrams.md Flow 2](flow-diagrams.md#flow-2--user-creation).
@@ -359,7 +362,8 @@ Full replacement: the payload is the complete desired set, not a change list. An
 The service compares the set with the console roles Keycloak holds for the user (Keycloak's own roles such as
 `default-roles-cce` are never touched) and assigns or removes **only the roles that changed**, in the configured role location
 (`JWT_ROLES_CLAIM_PATH`). A user with 5 roles who gains a 6th costs one assign call and no removes. The same set again changes
-nothing: `200`, no Keycloak change, no audit row. Audits `USER_ROLES_UPDATED` with the before/after role names. See
+nothing: `200`, no Keycloak change, no audit row. Audits `USER_ROLES_UPDATED` with the before/after role names. After the
+roles are saved, the service rewrites the user's menu copy; a failure there is only logged, and the next re-sync writes it. See
 [flow-diagrams.md Flow 3](flow-diagrams.md#flow-3--role-assignment-diff).
 
 | Status | Cause |
@@ -528,13 +532,12 @@ Only that one Keycloak role is ever deleted.
 
 ### `GET /admin/v1/roles/:id/menus`, `PUT /admin/v1/roles/:id/menus`
 
-A role's menus are kept in Keycloak (see [architecture-overview.md §3.3](architecture-overview.md#33-menus)). Each menu is a
-client role `menu-<key>` on its console's client (`cce-insights-ui` for Insights menus, `cce-admin-ui` for the admin tabs; set
-by `KEYCLOAK_INSIGHTS_MENU_CLIENT_ID` and `KEYCLOAK_ADMIN_MENU_CLIENT_ID`). The role **contains** the menu role of each of its
-menus (a composite role), so Keycloak puts them in the login token of every user who holds the role.
+A role's menus are the attribute `cce_menus` on its Keycloak role, one value per menu key (see
+[architecture-overview.md §3.3](architecture-overview.md#33-menus)). Every user who holds the role carries a copy, which goes
+into their login token.
 
-`GET` returns the role's menu keys in catalog order. It reads the role's composites on both menu clients. The admin console
-shows the labels from its own copy of the list ([Menu keys](#menu-keys)).
+`GET` returns the role's menu keys in catalog order; a key that is not in the catalog is left out. It reads the role once.
+The admin console shows the labels from its own copy of the list ([Menu keys](#menu-keys)).
 
 ```json
 { "data": { "menuKeys": ["dashboard", "facilities"] } }
@@ -563,25 +566,23 @@ audited:
 | The **Users** and **Roles** tabs can be given only to `SUPER_ADMIN`, because every call behind them is `SUPER_ADMIN`-only | `ADMIN_MENU_SUPER_ADMIN_ONLY` |
 
 So `SUPER_ADMIN`'s menu set is fixed to the whole catalog. A request missing an admin tab gets `ADMIN_MENU_REQUIRED` (checked
-first); a request missing any other entry gets `SUPER_ADMIN_MENU_REQUIRED`. At every start the service creates any missing
-`menu-<key>` client role and gives `SUPER_ADMIN` any catalog menu it lacks, so a menu added in a release reaches it
-automatically. The Protocols tab and the Insights menus can be given to any other role.
+first); a request missing any other entry gets `SUPER_ADMIN_MENU_REQUIRED`. At every start the service gives `SUPER_ADMIN`
+any catalog menu it lacks, so a menu added in a release reaches it automatically. The Protocols tab and the Insights menus can be given to any other role.
 
-**On save**, inside one database transaction, the service:
+**On save** the service:
 
-1. writes the `ROLE_MENUS_UPDATED` audit row (before/after menu keys);
-2. creates any `menu-<key>` client role that is missing in Keycloak;
-3. adds and removes only the menu roles that differ, each paired with its reversal.
-
-If Keycloak fails part-way, what was already changed is reversed, the audit row rolls back, and the answer is
-`502 KEYCLOAK_ERROR`.
+1. inside one database transaction, writes the `ROLE_MENUS_UPDATED` audit row (before/after menu keys), then the role's
+   `cce_menus` attribute. If Keycloak fails, the audit row rolls back and the answer is `502 KEYCLOAK_ERROR`;
+2. then lists the users who hold the role and rewrites the menu copy of each one whose menus changed. A failed copy write
+   is logged as a warning and does not fail the request; the next re-sync (`MENU_SYNC_INTERVAL`, 5 minutes by default)
+   writes it.
 
 | Status | Cause |
 |---|---|
 | `400` | `VALIDATION_ERROR`: `menuKeys` missing |
 | `404` | `ROLE_NOT_FOUND` / `MENU_NOT_FOUND` |
 | `409` | `ADMIN_MENU_REQUIRED` / `SUPER_ADMIN_MENU_REQUIRED` / `ADMIN_MENU_SUPER_ADMIN_ONLY` |
-| `502` | `KEYCLOAK_ERROR`: changes reversed, nothing audited |
+| `502` | `KEYCLOAK_ERROR`: the role was not changed, nothing audited |
 
 **When the change shows.** A console draws its menus from the login token, so users see the change at their next token
 renewal or sign-in (see [Menus are in the login token](#menus-are-in-the-login-token)).
@@ -643,7 +644,7 @@ changed rule reaches every replica within that interval, with no restart
 
 There is no menus endpoint. The list of menus a role can be given is fixed in code, because each menu opens a screen that must
 exist in a console's code: it changes with a release, not on a screen. The service keeps it in `MenuCatalog` to check
-`PUT /roles/:id/menus` and to create the `menu-<key>` roles in Keycloak at startup. Each console keeps its own copy: the admin
+`PUT /roles/:id/menus` and to work out each user's menu copy. Each console keeps its own copy: the admin
 console all 10 (for the tick boxes on a role's Menus tab and the chips on the Roles list), Insights its 7.
 
 | Key | Console | Label | Path |
@@ -703,7 +704,7 @@ here only to show the values.
 | `name` | Required. `UPPER_SNAKE_CASE`, starting with a letter, at most 100. Examples `FACILITY_ADMIN`, `PROTOCOL_VIEWER` | `POST /roles` | Keycloak role, field `name` | The role's identity. Permanent. Also the `permission_name` of its gateway rules |
 | `displayName` | Required. Free text, at most 150 | `POST` / `PUT /roles` | Keycloak role attribute `cce_display_name` (also copied to the role's `description`) | What the consoles show |
 | `description` | Optional. Free text | `POST` / `PUT /roles` | Keycloak role attribute `cce_description` | Longer text for the role |
-| `menuKeys` | Any of the 10 keys in [Menu keys](#menu-keys): `dashboard`, `facilities`, `compliance`, `deviations`, `patients`, `events`, `ingestion` (Insights), `admin-users`, `admin-roles`, `admin-protocols` (admin console). `[]` clears them | `PUT /roles/:id/menus` | Keycloak client roles `menu-<key>` inside the role (composites), on `cce-insights-ui` or `cce-admin-ui` | The menus users with this role see. They reach the token in `resource_access.<client>.roles` |
+| `menuKeys` | Any of the 10 keys in [Menu keys](#menu-keys): `dashboard`, `facilities`, `compliance`, `deviations`, `patients`, `events`, `ingestion` (Insights), `admin-users`, `admin-roles`, `admin-protocols` (admin console). `[]` clears them | `PUT /roles/:id/menus` | Keycloak role attribute `cce_menus`, copied onto each holder as `cce_insights_menus` / `cce_admin_menus` | The menus users with this role see. They reach the token in the claims `cce_insights_menus` and `cce_admin_menus` |
 | `permissions[]` | A list of rules, `[]` for none. See the four fields below | `PUT /roles/:id/permissions` | **Database**, table `api_permissions`, not Keycloak | The API calls this role may make |
 | `permissions[].httpMethod` | `GET`, `POST`, `PUT`, `PATCH` or `DELETE` | same | `http_method` | The method the rule allows |
 | `permissions[].uriPattern` | Required. Starts with `/`, no spaces, at most 512. `*` matches one path segment, `**` matches several. Example `/v1/protocol/protocol-definitions/*` | same | `uri_pattern` | The path the rule allows |
@@ -719,6 +720,8 @@ Set by the service, not sent by the caller:
 | Keycloak role | `cce_created_at`, `cce_updated_at` (a timestamp, for example `2026-12-04T09:00:00+00:00`) | When the role was made and last edited |
 | Keycloak user | `cce_system` = `"true"` | A system account is read-only in the console |
 | Keycloak user | `cce_invite_sent_at`, `cce_reset_sent_at` (a timestamp, for example `2026-12-04T09:30:00Z`) | When the last invitation or reset email went out. Keycloak does not record it, and the Users list uses it for [`attention`](#attention) |
+| Keycloak role | `cce_menus` (one value per menu key) | The role's menus, set by `PUT /roles/:id/menus` |
+| Keycloak user | `cce_insights_menus`, `cce_admin_menus` (one value per menu key) | The copy of the user's menus that goes into the token. Written only by this service |
 
 **What the UI receives.** After sign-in, a user whose role `FACILITY_ADMIN` holds the menus `dashboard`, `facilities` and
 `admin-users` gets a token like this (only the relevant claims are shown, with roles in the default location
@@ -730,21 +733,20 @@ Set by the service, not sent by the caller:
   "preferred_username": "mira.live",
   "facility_scope": "Kigali",
   "realm_access": { "roles": ["FACILITY_ADMIN"] },
-  "resource_access": {
-    "cce-insights-ui": { "roles": ["menu-dashboard", "menu-facilities"] },
-    "cce-admin-ui":    { "roles": ["menu-admin-users"] }
-  }
+  "cce_insights_menus": ["dashboard", "facilities"],
+  "cce_admin_menus": ["admin-users"]
 }
 ```
 
 | Claim | Used by | Meaning |
 |---|---|---|
-| `resource_access.cce-insights-ui.roles` | Insights UI | Its sidebar. Each `menu-<key>` is one entry; the UI drops the `menu-` prefix and looks the key up in its own list of label, icon and path |
-| `resource_access.cce-admin-ui.roles` | Admin console | Its tabs, the same way |
+| `cce_insights_menus` | Insights UI | Its sidebar. Each value is a menu key, which the UI looks up in its own list of label, icon and path |
+| `cce_admin_menus` | Admin console | Its tabs, the same way |
 | `realm_access.roles` | Gateway | The roles it matches against `api_permissions` |
 | `facility_scope` | Services | The user's `facility_scope` attribute |
 
-Each UI reads only its own client's list. In the Insights UI, a token with no `menu-*` role shows a "no access" screen.
+Both claims are in both consoles' tokens (the `cce-profile` scope is on both clients); each UI reads only its own. In the
+Insights UI, a token with no `cce_insights_menus` value shows a "no access" screen.
 
 ---
 

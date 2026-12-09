@@ -14,6 +14,7 @@ How to deploy `cce-admin-service` (and the console that uses it, `cce-admin-ui`)
 - [Database](#database)
 - [First deploy to a new environment](#first-deploy-to-a-new-environment)
 - [Upgrading a database that ran an older version](#upgrading-a-database-that-ran-an-older-version)
+- [Moving menus from client roles to attributes](#moving-menus-from-client-roles-to-attributes)
 
 ## Images
 
@@ -100,8 +101,7 @@ environment. Background: [architecture-overview.md §10.4](architecture-overview
 | `KEYCLOAK_ADMIN_REALM` / `KEYCLOAK_ADMIN_USERNAME` / `KEYCLOAK_ADMIN_PASSWORD` | `master` / `admin` / `admin` | Used only when no secret is set: password login as the Keycloak admin. Local development only |
 | `KEYCLOAK_INVITE_LIFESPAN_SECONDS` | `259200` (72 h) | How long the invitation link is valid |
 | `KEYCLOAK_INVITE_CLIENT_ID` / `KEYCLOAK_INVITE_REDIRECT_URI` | `cce-admin-ui` / `http://localhost:3002/` | Where the user lands after finishing the email link. The URI must be a valid redirect URI of that client |
-| `KEYCLOAK_INSIGHTS_MENU_CLIENT_ID` | `cce-insights-ui` | Client that holds the Insights menus as `menu-<key>` client roles. Must equal that console's `VITE_MENU_ROLES_CLIENT` |
-| `KEYCLOAK_ADMIN_MENU_CLIENT_ID` | `cce-admin-ui` | The same for the admin console's tabs |
+| `MENU_SYNC_INTERVAL` | `5m` | How often every user's menu copy is re-synced with their roles' menus, besides once at startup ([architecture-overview.md §3.3](architecture-overview.md#33-menus)). Every replica runs it; it writes only copies that differ |
 | `SPRING_PROFILES_ACTIVE` | *(unset)* | Set to `prod` in real environments: the service then refuses to start without `KEYCLOAK_ADMIN_CLIENT_SECRET`, so it can never fall back to `admin`/`admin` |
 
 Never write the secret into a file in the repository; supply it from the environment's secret store.
@@ -111,20 +111,21 @@ Never write the secret into a file in the repository; supply it from the environ
 1. **Realm attributes and scope.** Run `python3 -I scripts/setup-realm-attributes.py` before starting the service. It needs a
    Keycloak admin login (env `KC`, `REALM`, `KC_ADMIN`, `KC_ADMIN_PASSWORD`) and is safe to re-run. It:
    - declares the admin-only user attributes `facility_scope`, `cce_system` (values `true`/`false` only), `cce_invite_sent_at`
-     and `cce_reset_sent_at`;
-   - creates the client scope `cce-profile` with a `facility_scope` mapper and adds it as a default scope of `cce-insights-ui`
-     and `cce-admin-ui`.
+     and `cce_reset_sent_at`, and the multi-valued `cce_insights_menus` and `cce_admin_menus`;
+   - creates the client scope `cce-profile` with three User Attribute mappers (`facility_scope`, `cce_insights_menus`,
+     `cce_admin_menus`, each into the access-token claim of the same name) and adds it as a default scope of
+     `cce-insights-ui` and `cce-admin-ui`.
 
    This is required. Keycloak refuses undeclared attributes, so without it creating a user with a facility scope fails
-   (`502`; the half-created account is removed).
+   (`502`; the half-created account is removed), and no user's menus can be written, so the consoles show "No access".
 2. **Service-account client `cce-admin-service`** (confidential, service accounts on) with these `realm-management` roles:
    `view-users`, `manage-users`, `view-realm`, `manage-clients`, plus `manage-realm` when roles are realm roles
-   (`JWT_ROLES_CLAIM_PATH=realm_access.roles`). `manage-clients` also lets it create the `menu-<key>` client roles on the two
-   console clients. After changing these roles, restart the service: it keeps its access token until it expires.
+   (`JWT_ROLES_CLAIM_PATH=realm_access.roles`). `manage-users` also covers writing each user's menu copy. After changing these
+   roles, restart the service: it keeps its access token until it expires.
 3. **Access token lifespan** (Realm settings → Tokens, `accessTokenLifespan`). A role's menus are in the login token, so a change
    reaches a user when their token is renewed, and a token already issued stays valid at the gateway until it expires. The demo
    realm uses 12 hours. A few minutes (for example `300`) makes changes and deactivation apply sooner, at the cost of more
-   refresh traffic. Check the console clients keep *Full scope allowed* (the default), so the token carries the menu roles.
+   refresh traffic. Check the console clients keep *Full scope allowed* (the default), so the token carries the user's roles.
 4. **SMTP** (Realm settings → Email). Keycloak sends the invitation and password-reset emails itself. Without SMTP every
    invitation fails with a warning; this service cannot configure it for you.
 
@@ -217,12 +218,13 @@ There is no UI path to create the first admin, so the order matters:
    set the same here and on gateway-service.
 2. **Start the service.** Flyway runs V1 and V2. They create `admin_audit_log` and seed the `api_permissions` rows `SUPER_ADMIN`
    needs (`/admin/v1/**` and the protocol calls). At startup the service also
-   makes sure `SUPER_ADMIN` exists in Keycloak as a system console role, creates the 10 menu roles `menu-<key>` and gives
-   `SUPER_ADMIN` every menu. Both steps are best effort: a failure is logged and retried at the next start.
+   makes sure `SUPER_ADMIN` exists in Keycloak as a system console role with every menu, and re-syncs every user's menu copy.
+   Both steps are best effort: a failure is logged; the role is retried at the next start and the copies at the next
+   re-sync.
 3. **Create the first `SUPER_ADMIN` user.** Create the user in Keycloak, then run `scripts/bootstrap-admin.sh <email>` with
    `KC_URL`, `KC_REALM`, `KC_ADMIN`, `KC_ADMIN_PASSWORD` and `JWT_ROLES_CLAIM_PATH` set for the target environment. It creates the
-   `SUPER_ADMIN` role in the right place if missing, assigns it, enables the account and sets `cce_system=true`, which makes it a
-   read-only **system account**. It talks only to Keycloak and is safe to re-run, so it is also the recovery tool for a disabled
+   `SUPER_ADMIN` role in the right place if missing, assigns it, enables the account, writes its menu copy (every menu) and sets
+   `cce_system=true`, which makes it a read-only **system account**. It talks only to Keycloak and is safe to re-run, so it is also the recovery tool for a disabled
    first admin.
 4. **Check `GET /admin/v1/health`** answers without a token (`{"status":"UP"}`, or `DEGRADED` when the database is unreachable)
    before wiring monitoring to it.
@@ -248,3 +250,25 @@ match), so nothing changes by accident. To move such a database over:
 5. **Remove the rules for endpoints that no longer exist.** Older releases seeded `SUPER_ADMIN` rules for
    `GET /admin/v1/me` and `GET /admin/v1/me/menus`, and an admin may have added `GET /admin/v1/me` to other roles:
    `DELETE FROM api_permissions WHERE http_method = 'GET' AND uri_pattern IN ('/admin/v1/me', '/admin/v1/me/menus');`
+
+## Moving menus from client roles to attributes
+
+Only needed for an environment where an earlier release kept menus as client roles `menu-<key>` on `cce-insights-ui` and
+`cce-admin-ui`, with console roles containing them. A new environment can skip it. Background:
+[architecture-overview.md §10.8](architecture-overview.md#108-menus-are-role-attributes-copied-onto-users).
+
+Do the steps in this order, so users keep their menus throughout. Between steps 2 and 4 nobody should change a role's menus:
+the old service would write them to the old place, which is no longer read.
+
+1. **Realm.** Re-run `python3 -I scripts/setup-realm-attributes.py`. It adds the two menu attributes and their mappers; the old
+   menu roles stay, so the running consoles are not affected.
+2. **Copy each role's menus into its attribute.** Run `python3 -I scripts/migrate-menus-to-attributes.py` (same environment
+   variables as the realm script, plus `INSIGHTS_MENU_CLIENT` and `ADMIN_MENU_CLIENT`, default `cce-insights-ui` and
+   `cce-admin-ui`). For every console role that has no `cce_menus` yet, it writes the keys of the menu roles the role contains.
+   It removes nothing, prints each role and its keys, and is safe to re-run.
+3. **Deploy this service.** At startup it re-syncs every user's menu copy, so new tokens carry `cce_insights_menus` and
+   `cce_admin_menus`. Check one user's attributes in Keycloak before going on.
+4. **Deploy both consoles.** They read the new claims. Loading the new version renews the token, so users see their menus at
+   once.
+5. **Remove the old menu roles.** Run `python3 -I scripts/migrate-menus-to-attributes.py --cleanup`. It deletes the
+   `menu-<key>` client roles from both console clients, which also removes them from every console role.

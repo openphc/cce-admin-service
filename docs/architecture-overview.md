@@ -70,8 +70,8 @@ flowchart LR
     GW -. "reads api_permissions<br/>at startup and on a timer" .-> PG
 ```
 
-1. A user signs in to a console through Keycloak and gets a login token. The token carries their roles and the menus
-   those roles include.
+1. A user signs in to a console through Keycloak and gets a login token. The token carries their roles and their
+   menus.
 2. The console calls the API through `gateway-service`. The gateway checks the token and allows the call only if
    `api_permissions` has a rule for one of the user's roles, that method and that path.
 3. Calls to `/admin/v1/**` reach this service. It checks the token again, reads the caller from Keycloak, and then
@@ -88,21 +88,23 @@ database or to Keycloak's Admin API directly.
 ## 3. Where the data lives
 
 Users, roles and menus are in Keycloak. The database holds only the gateway's rules and the audit log. Nothing is
-copied between the two, so there is nothing to keep in step.
+copied between the two. Inside Keycloak, each user carries a copy of their roles' menus, which this service keeps in
+step ([§3.3](#33-menus)).
 
 ### 3.1 Users
 
 Keycloak holds each user's account, enabled flag and role assignments, plus a few admin-only attributes:
 `facility_scope` (also put on the login token), `cce_system` (a read-only system account), `cce_invite_sent_at` and
-`cce_reset_sent_at` (each one's values and default: [data-dictionary.md §7.1](data-dictionary.md#71-on-users)). A user's
+`cce_reset_sent_at`, and the menu copies `cce_insights_menus` and `cce_admin_menus` ([§3.3](#33-menus)). Each one's values
+and default: [data-dictionary.md §7.1](data-dictionary.md#71-on-users). A user's
 id in the API is their Keycloak id. Every check reads Keycloak directly on each request, so a change applies on the next
 click.
 
 ### 3.2 Roles
 
 A console role is a Keycloak role with the attribute `cce_console_role=true`. Its id is the Keycloak role id. Its
-display name, description, system flag and times are attributes (`cce_display_name`, `cce_description`, `cce_system`,
-`cce_created_at`, `cce_updated_at`; see [data-dictionary.md §7.2](data-dictionary.md#72-on-roles)). Keycloak's own roles and roles made by hand have no such flag and are not listed,
+display name, description, system flag, menus and times are attributes (`cce_display_name`, `cce_description`,
+`cce_system`, `cce_menus`, `cce_created_at`, `cce_updated_at`; see [data-dictionary.md §7.2](data-dictionary.md#72-on-roles)). Keycloak's own roles and roles made by hand have no such flag and are not listed,
 but their names count as taken.
 
 - **Realm roles or client roles.** `JWT_ROLES_CLAIM_PATH` decides where roles live: `realm_access.roles` means realm
@@ -121,20 +123,30 @@ path, icon and order). No endpoint serves it: each console keeps its own copy, t
 tab) and Insights its 7. Adding or renaming a menu changes `MenuCatalog` and the console copies in the same release
 ([api-reference.md](api-reference.md#menu-keys)).
 
-- **A menu is a Keycloak client role** named `menu-<key>`, on its console's client (`cce-insights-ui` or
-  `cce-admin-ui`).
-- **A role includes its menus.** Each console role is a composite role that contains the menu roles of its menus.
-  Users are never given menu roles directly.
-- **The menus travel in the login token** (`resource_access.<client>.roles`), added by Keycloak's standard *User
-  Client Role* mapper. Menus are roles rather than role attributes because Keycloak has no standard mapper that copies
-  role attributes into the token.
+- **A role's menus are a role attribute.** `cce_menus` on the console role holds its menu keys, for example
+  `dashboard`, `events`, `admin-protocols`. This is the original; admins change it on the role's Menus tab.
+- **Each user carries a copy.** This service works out a user's menus (every menu of every console role they hold) and
+  writes them onto the user, split by console: `cce_insights_menus` and `cce_admin_menus`. Only this service writes
+  them.
+- **Why the copy.** Keycloak has no standard mapper that puts a role's attributes into the token, but its standard
+  *User Attribute* mapper puts a user's attributes there. Two such mappers in the realm's `cce-profile` scope turn the
+  copies into the token claims `cce_insights_menus` and `cce_admin_menus` ([§10.8](#108-menus-are-role-attributes-copied-onto-users)).
+- **When the copy is rewritten.**
+  - Saving a role's menus rewrites the copy of every user holding that role.
+  - Creating a user, or changing a user's roles, rewrites that user's copy.
+  - A full re-sync runs at startup and every `MENU_SYNC_INTERVAL` (5 minutes by default). It rewrites any copy that
+    differs and removes the copy from users who hold no console role. So a copy that missed an update (a failed write,
+    or a role or attribute changed by hand in Keycloak) is right again within that interval.
+  - Only copies that differ are written.
 - **The consoles draw their sidebar from the token.** They call no service for menus, so the sidebar works even when
   this service is down. A screen the user has no menu for redirects to their first allowed one; with no menus at all
   the console shows "No access".
 - **When a change shows.** The consoles renew the token when their browser tab regains focus (at most every 30 s), at
   sign-in and at expiry, so a menu change shows at the next of these.
-- `PUT /roles/:id/menus` sets a role's menus; `GET /roles/:id/menus` reads them. At startup `MenuRoleProvisioner`
-  creates any missing menu role and gives `SUPER_ADMIN` every menu.
+- `PUT /roles/:id/menus` sets a role's menus; `GET /roles/:id/menus` reads them. At startup `RoleBootstrap` gives
+  `SUPER_ADMIN` every menu.
+- **Edit menus only in the console.** A change made in Keycloak's own screens to `cce_menus` shows after the next re-sync;
+  a change to a user's copy is overwritten by it.
 
 Menus are the *soft* control: they decide what a console shows. The API permissions below are the *hard* control
 ([§10.1](#101-menus-and-permissions-are-set-separately)).
@@ -214,15 +226,16 @@ The service calls Keycloak's Admin API with its own service account, never with 
 | Who is calling | read the user by the token's `sub` (enabled?) and their role mappings | every signed-in request |
 | List users | list users (up to 1000), list the members of each console role (up to 1000 each), read credentials only for listed users who could need attention | `GET /users` |
 | Read one user | read the user and their role mappings | `GET /users/:id` |
-| Create a user | create the account, set `facility_scope` if given, assign roles; then send the invitation email (72 h link) and stamp `cce_invite_sent_at` | `POST /users` |
+| Create a user | create the account, set `facility_scope` if given, assign roles, write the user's menu copy; then send the invitation email (72 h link) and stamp `cce_invite_sent_at` | `POST /users` |
 | Edit a user | check the new email is unused, update names, email and `facility_scope`; a changed email must be verified again | `PUT /users/:id` |
 | Activate or deactivate | enable or disable the account; deactivating also ends the user's sessions | `PATCH /users/:id/status` |
-| Change a user's roles | add and remove only the roles that changed | `PUT /users/:id/roles` |
+| Change a user's roles | add and remove only the roles that changed, then rewrite the user's menu copy | `PUT /users/:id/roles` |
 | Reset a password | send the reset email and stamp `cce_reset_sent_at` | `POST /users/:id/reset-password` |
 | Read roles | list roles (up to 1000) and keep the console roles, read one role, ask who holds a role | `GET /roles`, and the checks before delete and before removing the last `SUPER_ADMIN` |
 | Create, edit, delete a role | write the role and its `cce_*` attributes; delete only that one role | `POST`, `PUT`, `DELETE /roles` |
-| Set a role's menus | add and remove `menu-<key>` roles inside the role | `GET`, `PUT /roles/:id/menus` |
-| At startup | make sure `SUPER_ADMIN` exists as a system role, create missing menu roles, give `SUPER_ADMIN` every menu | `RoleBootstrap`, `MenuRoleProvisioner` |
+| Set a role's menus | read or write the role's `cce_menus` attribute; on a save, list who holds the role and rewrite their menu copies | `GET`, `PUT /roles/:id/menus` |
+| Re-sync menu copies | list the console roles, their members (up to 1000 each) and the users (up to 1000), then write each copy that differs | `UserMenuSync`, at startup and every `MENU_SYNC_INTERVAL` |
+| At startup | make sure `SUPER_ADMIN` exists as a system role with every menu in `cce_menus` | `RoleBootstrap` |
 
 **How the service signs in to Keycloak.** In every real environment it uses a service-account client
 (`KEYCLOAK_ADMIN_CLIENT_ID` and `KEYCLOAK_ADMIN_CLIENT_SECRET`) in the `cce` realm, with only the `realm-management`
@@ -254,7 +267,8 @@ writes no success audit row. It does not retry by itself. Step-by-step diagrams:
 | **Create a user** | The account is created first, then its `facility_scope` and roles. If either fails, the account is deleted again and a `USER_PROVISIONING_FAILED` audit row is written. A failed invitation email is only a warning: the user is created. If the account-creation call itself times out, Keycloak may have created it anyway; it then shows in the Users list, where an admin can keep or remove it |
 | **Edit a user, change status or roles** | Each Keycloak change is paired with the call that undoes it. A failing step reverses the earlier ones. The audit row is written only after every step succeeded. If an undo also fails, a `USER_SYNC_FAILED` audit row marks the user for a check in Keycloak |
 | **Save a role's permissions** | One database transaction writes the rules and the audit row. Keycloak is only read, so there is no second step to fail |
-| **Save a role's menus** | The audit row is written first inside a transaction, then the menu roles are changed in Keycloak, each paired with its undo. A Keycloak failure reverses them and rolls back the audit row |
+| **Save a role's menus** | The audit row is written first inside a transaction, then the role's `cce_menus` attribute. If that write fails, the audit row rolls back and the answer is `502`. The holders' copies are written after that; see the next row |
+| **Write a user's menu copy** | The copy is derived, so a failed write never undoes the change that caused it (a role's menus saved, a user created, a user's roles changed). The failure is logged as a warning, the answer is still a success, and the next re-sync writes the copy |
 | **Create, edit, delete a role** | Keycloak is the first or last step. Create: Keycloak, then the audit row (the role is removed again if that write fails). Delete: the role's `api_permissions` rows and the audit row, then the Keycloak role last, in one transaction, so a Keycloak failure rolls everything back |
 
 Why this matters: CCE is a compliance platform, so "who gave this user access, and when" must be answerable from the
@@ -317,10 +331,9 @@ Locally, `cce-protocol-service` runs on port 8091, and `scripts/run-gateway-loca
 
 1. The migration `V2__seed_super_admin_permissions.sql` adds `SUPER_ADMIN`'s gateway rules: every
    method on `/admin/v1/**`, and `GET`/`POST /v1/protocol/protocol-definitions/**`.
-2. At startup, `RoleBootstrap` makes sure the `SUPER_ADMIN` role exists in Keycloak as a system role, and
-   `MenuRoleProvisioner` gives it every menu.
+2. At startup, `RoleBootstrap` makes sure the `SUPER_ADMIN` role exists in Keycloak as a system role with every menu.
 3. Once per environment, `scripts/bootstrap-admin.sh <email>` gives the role to an existing Keycloak user, enables the
-   account and marks it a system account, so no other admin can lock it out. It talks only to Keycloak, is safe to
+   account, marks it a system account (so no other admin can lock it out) and writes its menu copy (every menu). It talks only to Keycloak, is safe to
    re-run, and is also the recovery tool. No named admin is ever put in a migration.
 
 Any other role opens the admin console with no gateway rule of its own: the sidebar and header come from the login token.
@@ -401,7 +414,8 @@ stops the service at startup.
 ### 10.5 Keycloak is the only store of users and roles
 
 - Keycloak alone holds users and their role assignments. There is no second copy in a table, because a second copy
-  drifts.
+  drifts. The one copy the service keeps, each user's menus inside Keycloak, exists only to reach the token
+  ([§10.8](#108-menus-are-role-attributes-copied-onto-users)).
 - This service writes role definitions, as realm or client roles depending on `JWT_ROLES_CLAIM_PATH`.
 - The gateway's Keycloak role sync must be off where this module runs. gateway-service `release-2.1.0` turns it on by
   default, and it deletes every client role that has no `api_permissions` rows, including a role just made in the
@@ -423,6 +437,22 @@ annotations adds little to the API reference, and it would be one more set of pa
 There is no `GET /me`, `GET /me/menus` or `GET /menus`. Each console reads the signed-in user (`preferred_username`,
 `sub`) and their menus from the login token, and keeps the list of menus in its own code ([§3.3](#33-menus)). The
 consoles make fewer calls, and their sidebar and header work when this service is down.
+
+### 10.8 Menus are role attributes, copied onto users
+
+A role's menus are the attribute `cce_menus` on the role, and each user carries a copy that goes into the token
+([§3.3](#33-menus)). Earlier, each menu was a client role `menu-<key>` on its console's client, and a console role
+contained the menu roles of its menus (a composite role).
+
+- **What this gives:** no `menu-*` client roles on `cce-insights-ui` and `cce-admin-ui`, and no associated roles on
+  console roles. In Keycloak's screens a role's menus, and a user's, read as a short list of keys.
+- **What it costs:** a copy that can be out of date. Saving a role's menus writes every holder's copy, and a failed write
+  or a change made by hand in Keycloak leaves a copy wrong until the next re-sync (`MENU_SYNC_INTERVAL`, 5 minutes by
+  default). Users only see a menu change at their next token anyway.
+- **Why not without a copy:** Keycloak's standard mappers cannot put a role's attributes into the token, and a custom
+  mapper would be code to build and deploy inside Keycloak on every environment.
+- **Rules that keep the copy right:** only this service writes it; every change that affects it rewrites it; the
+  periodic re-sync repairs anything missed. Menus are edited only in the console.
 
 ---
 
@@ -460,7 +490,7 @@ Everything above describes what is built. These are the questions still to be de
 |---|---|---|
 | 1 | **Token lifespan.** The realm's access token lives 12 h | The gateway trusts a token until it expires, so a removed role or a deactivated user keeps gateway access for up to 12 h. A shorter lifespan (for example 300 s) closes this; the consoles already renew silently. UAT's value is not known |
 | 2 | **Token audience in this service.** `jwt.audience` is configured but not checked; the signature, issuer and expiry are | The gateway checks the audience. Adding the check here is a small change |
-| 3 | **Production role setup.** Production reads roles from `resource_access.gateway-service.roles` | Check on UAT that console roles are client roles on `gateway-service` there, and that their menu roles are included |
+| 3 | **Production role setup.** Production reads roles from `resource_access.gateway-service.roles` | Check on UAT that console roles are client roles on `gateway-service` there, and that the `cce-profile` scope with the two menu mappers is on both console clients |
 | 4 | **Existing direct roles.** Users today may hold single-purpose roles such as `INSIGHTS_READ`, granted directly in Keycloak | Decide whether console roles replace them or sit beside them, before go-live, so no one silently loses access |
 | 5 | **Protocol audit** | Uploads and retires are recorded only in the protocol service's log. Decide where the audit belongs |
 | 6 | **Token check in `cce-protocol-service`**, or a network policy so only the gateway can call it | Today any pod in the namespace can call it directly |
