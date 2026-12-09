@@ -9,7 +9,7 @@ How to deploy `cce-admin-service` (and the console that uses it, `cce-admin-ui`)
 - [Protocol management](#protocol-management)
 - [Configuration](#configuration)
 - [Gateway reload](#gateway-reload)
-- [Monitoring](#monitoring)
+- [Health checks & monitoring](#health-checks--monitoring)
 - [CI](#ci)
 - [Database](#database)
 - [First deploy to a new environment](#first-deploy-to-a-new-environment)
@@ -32,7 +32,7 @@ so each environment needs its own UI build, not one shared image with config inj
 Outside local development, both consoles reach `cce-admin-service` only through `gateway-service`. The service is not
 internet-facing: do not expose port `8085` outside the network the gateway sits on.
 
-Open without a token: `GET /admin/v1/health` and the actuator endpoints `/actuator/health` (with `/liveness` and `/readiness`), `/actuator/info`, `/actuator/prometheus`, `/actuator/metrics`, the same set as the other CCE services, for Kubernetes probes and Prometheus ([Monitoring](#monitoring)).
+Open without a token: `GET /admin/v1/health` and the actuator endpoints `/actuator/health` (with `/liveness` and `/readiness`), `/actuator/info`, `/actuator/prometheus`, `/actuator/metrics`, the same set as the other CCE services, for Kubernetes probes and Prometheus ([Health checks & monitoring](#health-checks--monitoring)).
 Route only `/admin/v1/**` through the gateway or an ingress; keep `/actuator/**` inside the cluster. The service serves no
 Swagger or OpenAPI pages.
 
@@ -154,30 +154,29 @@ This clashes with the admin module when console roles are client roles on the sa
 (`JWT_ROLES_CLAIM_PATH=resource_access.cce-gateway.roles`). A role created in the console has no rules yet, so the gateway
 deletes it at its next reload, and a description edited in the console is overwritten. Set `KEYCLOAK_ROLE_SYNC_ENABLED=false`
 on the gateway wherever the admin module manages roles, until this is agreed with the gateway team
-([architecture-overview.md §11](architecture-overview.md#11-open-items)). The dev environment runs `release-2.1.0` with the
+([architecture-overview.md §12](architecture-overview.md#12-open-items)). The dev environment runs `release-2.1.0` with the
 sync on.
 
-## Monitoring
-
-Set up like the other CCE services (`cce-protocol-service`, `cce-matcher-service`): Spring Boot Actuator with the
-Prometheus registry.
+## Health checks & monitoring
 
 | Endpoint | Use |
 |---|---|
-| `/actuator/health/liveness`, `/actuator/health/readiness` | Kubernetes probes. `/actuator/health` answers `503` when the database is down |
-| `/actuator/prometheus` | Prometheus scrape. Every metric carries the tag `application="cce-admin-service"` |
-| `/actuator/info`, `/actuator/metrics` | Ad hoc checks |
+| `/actuator/health/readiness` | Route traffic |
+| `/actuator/health/liveness` | Restart decisions |
+| `/actuator/prometheus` | Scrape target |
 
-Useful metrics: `http_server_requests_seconds` (by `uri`, `method`, `status`; covers every console call), `hikaricp_connections_*`,
-`jvm_memory_*`, `jvm_threads_*`, `process_cpu_usage`.
+Readiness and liveness report the application's own state only (the Spring Boot default). The database check is in
+`/actuator/health`, which answers `503` while the database is unreachable. Which metrics to watch and when to alert:
+[Architecture §11](architecture-overview.md#11-observability).
 
-**Prometheus.** Add a job to `k8s/base/monitoring/prometheus.yaml` in deploy-scripts, next to the other services:
+**Prometheus.** Add a job to `k8s/base/monitoring/prometheus.yaml` in deploy-scripts, next to the other services. The
+global 15 s interval is fine: a scrape reads counters already in memory and runs no query.
 
 ```yaml
-      - job_name: "cce-admin-service"
-        metrics_path: /actuator/prometheus
-        static_configs:
-          - targets: ["cce-admin-service:8085"]
+- job_name: "cce-admin-service"
+  metrics_path: /actuator/prometheus
+  static_configs:
+    - targets: ["cce-admin-service:8085"]
 ```
 
 **Grafana.** The dashboard is [`monitoring/grafana/cce-admin-service.json`](../monitoring/grafana/cce-admin-service.json)

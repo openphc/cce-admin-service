@@ -26,7 +26,8 @@ database tables), [flow-diagrams.md](flow-diagrams.md) (step-by-step flows), [de
 - [8. Setting up an environment](#8-setting-up-an-environment)
 - [9. Code layout and tests](#9-code-layout-and-tests)
 - [10. Design decisions](#10-design-decisions)
-- [11. Open items](#11-open-items)
+- [11. Observability](#11-observability)
+- [12. Open items](#12-open-items)
 
 ---
 
@@ -200,7 +201,7 @@ The service checks the token and the caller's roles itself, even though the gate
   service's own check still refuses a user without `SUPER_ADMIN`.
 
 The gateway checks tokens on its own and accepts a token until it expires (12 h in the realm today), even after the
-user is deactivated or loses a role ([§11](#11-open-items)).
+user is deactivated or loses a role ([§12](#12-open-items)).
 
 ---
 
@@ -325,7 +326,7 @@ It needs rules only for the calls behind its tabs ([§7](#7-protocol-management)
 ([§10.3](#103-one-shared-database)). Flyway creates `admin_audit_log` and adds `SUPER_ADMIN`'s rules at startup.
 
 **Network.** Only the gateway should be reachable from outside the cluster. This service checks tokens itself, but
-`cce-protocol-service` does not ([§11](#11-open-items)).
+`cce-protocol-service` does not ([§12](#12-open-items)).
 
 Step-by-step setup: [deployment-guide.md](deployment-guide.md).
 
@@ -421,7 +422,33 @@ consoles make fewer calls, and their sidebar and header work when this service i
 
 ---
 
-## 11. Open items
+## 11. Observability
+
+Spring Boot Actuator with the Prometheus registry, set up like the other CCE services. Every metric carries the tag
+`application="cce-admin-service"`. This service registers no metrics of its own: what it does is answer console calls,
+and the standard request, connection-pool and JVM metrics already describe that. Names below are as Prometheus shows them.
+
+| Metric | Type | Meaning |
+|---|---|---|
+| `http_server_requests_seconds` | timer (`_count`, `_sum`, `_max`) | Every request, tagged `method`, `uri` (the route, for example `/admin/v1/roles/{id}`), `status` and `outcome`. Filter on `uri=~"/admin/v1/.*"` to leave out Prometheus's own scrapes |
+| `http_server_requests_seconds_count{status="502"}` | counter | Requests that failed because a Keycloak call failed (`KEYCLOAK_ERROR`), including reading the caller on every request |
+| `hikaricp_connections_active`, `_idle`, `_pending`, `_max` | gauge | The database connection pool |
+| `jvm_memory_used_bytes`, `jvm_memory_max_bytes` | gauge | Heap and non-heap memory |
+| `process_cpu_usage`, `jvm_threads_live_threads` | gauge | CPU and threads |
+
+What to alert on:
+
+- **502 responses above zero.** Every request reads the caller from Keycloak, so a Keycloak outage or a revoked service
+  account shows here first, and the console stops working.
+- **5xx share above 1 % over 5 minutes.** Anything else failing.
+- **`hikaricp_connections_pending` above zero for several minutes.** The pool is exhausted; requests are waiting for the
+  database.
+- **`up{job="cce-admin-service"}` at 0.** Prometheus cannot reach the service.
+
+Health indicators in `/actuator/health`: `db` (PostgreSQL), `diskSpace` and `ping`, all Spring Boot's own. Keycloak has
+no health indicator; its failures show as 502 responses above.
+
+## 12. Open items
 
 Everything above describes what is built. These are the questions still to be decided or checked, in one place:
 
@@ -433,7 +460,7 @@ Everything above describes what is built. These are the questions still to be de
 | 4 | **Existing direct roles.** Users today may hold single-purpose roles such as `INSIGHTS_READ`, granted directly in Keycloak | Decide whether console roles replace them or sit beside them, before go-live, so no one silently loses access |
 | 5 | **Protocol audit** | Uploads and retires are recorded only in the protocol service's log. Decide where the audit belongs |
 | 6 | **Token check in `cce-protocol-service`**, or a network policy so only the gateway can call it | Today any pod in the namespace can call it directly |
-| 7 | **Kubernetes route and monitoring for this service** | The deployment files have no admin-service route, ingress, Prometheus scrape job or Grafana dashboard yet; the job and the dashboard file are ready ([deployment-guide.md, Monitoring](deployment-guide.md#monitoring)) |
+| 7 | **Kubernetes route and monitoring for this service** | The deployment files have no admin-service route, ingress, Prometheus scrape job or Grafana dashboard yet; the job and the dashboard file are ready ([deployment-guide.md, Health checks & monitoring](deployment-guide.md#health-checks--monitoring)) |
 | 8 | **Gateway role sync.** gateway-service `release-2.1.0`, which runs on dev, keeps the `cce-gateway` client roles the same as `api_permissions`: it deletes roles without rules and rewrites role descriptions | Agree with the gateway team to switch it off where the admin module runs, or to have the console save a role's rules before the gateway's next reload ([deployment-guide.md](deployment-guide.md#the-gateways-keycloak-role-sync)) |
 | 9 | **Can a retired protocol be restored?** The protocol API has no such call | Confirm with the protocol service team |
 | 10 | **Not built in this release:** an audit log screen, a read-only auditor role, and enforcement of `facility_scope` (stored and shown only) | Planned for a later release |

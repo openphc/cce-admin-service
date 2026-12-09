@@ -40,7 +40,7 @@ Keycloak is the only store of users, roles and menus. The service's database hol
 - [Payload reference: what each field becomes in Keycloak](#payload-reference-what-each-field-becomes-in-keycloak)
 - [Health](#health)
   - [`GET /admin/v1/health`](#get-adminv1health)
-  - [Actuator](#actuator)
+- [Operational endpoints](#operational-endpoints)
 - [Protocols](#protocols)
 
 ## Who can call what
@@ -763,11 +763,25 @@ No token needed.
 Always `200`. The body is `UP` when a database connection is valid within 2 seconds, otherwise `DEGRADED`. A database outage
 never makes `/health` itself fail, so a load balancer can still read it. It does not check Keycloak.
 
-### Actuator
+---
 
-Outside the base path and open without a token, like the other CCE services: `/actuator/health` (with `/liveness` and `/readiness`), `/actuator/info`, `/actuator/prometheus`, `/actuator/metrics`. Unlike
-`/admin/v1/health`, `/actuator/health` answers `503` when the database is down, which is what Kubernetes probes need. See
-[deployment-guide.md, Monitoring](deployment-guide.md#monitoring).
+## Operational endpoints
+
+[Back to contents](#contents)
+
+Outside the base path and open without a token, like the other CCE services.
+
+| Path | Purpose |
+|---|---|
+| `/actuator/health` | Overall health, including the database (`503` while it is unreachable) |
+| `/actuator/health/liveness`, `/actuator/health/readiness` | Liveness and readiness probes |
+| `/actuator/info` | Build info |
+| `/actuator/metrics` | Micrometer metrics |
+| `/actuator/prometheus` | Prometheus scrape |
+
+Health detail is shown only when authorized. Unlike [`GET /admin/v1/health`](#get-adminv1health), which always answers
+`200`, `/actuator/health` fails when the database does. Metrics are in
+[Architecture §11](architecture-overview.md#11-observability).
 
 ---
 
