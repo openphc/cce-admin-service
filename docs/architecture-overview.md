@@ -6,9 +6,7 @@ Read it from top to bottom: what the service does, how it fits with the other se
 request is handled, and then the details.
 
 System-wide context (why the services are split, how they coordinate) is in the **cce-common-util** repository's
-[Architecture Overview](../../cce-common-util/docs/architecture-overview.md). The original requirements are in
-`CCE_Admin_Module_PRD.pdf` (29 Oct 2026); where this service differs from them, [§10.5](#105-differences-from-the-prd)
-says so and why.
+[Architecture Overview](../../cce-common-util/docs/architecture-overview.md).
 
 **At a glance:** Spring Boot 3.3.5, Java 21, port 8085, base path `/admin/v1`, 19 operations over 12 paths (users 7,
 roles 9, and `/me`, `/menus`, `/health`).
@@ -390,20 +388,17 @@ role the gateway checks. The local default is `realm_access.roles` (realm roles)
 documents `resource_access.gateway-service.roles` (client roles on `gateway-service`). Any other value stops the
 service at startup.
 
-### 10.5 Differences from the PRD
+### 10.5 Keycloak is the only store of users and roles
 
-The PRD keeps users and their roles in local tables, models every role as a realm role, and lets the gateway's role sync
-own role definitions. This service differs on purpose:
-
-- Keycloak alone holds users and their role assignments; there is no second copy in a table.
+- Keycloak alone holds users and their role assignments. There is no second copy in a table, because a second copy
+  drifts.
 - This service writes role definitions, as realm or client roles depending on `JWT_ROLES_CLAIM_PATH`.
 - The gateway's role sync is not used: it would delete every Keycloak role that has no `api_permissions` rows,
   including roles made in the console.
-- Protocol management access ([§7](#7-protocol-management)) is an addition to the PRD's scope.
 
-Reason: the CCE Rwanda UAT and production deployment uses client roles on `gateway-service` with the sync switched off,
-and a second copy of users drifts. The PRD's intent is kept: one identifier across systems, access managed from the
-console, the same configuration on both services, a least-privilege service account, and every change audited.
+Reason: the CCE Rwanda UAT and production deployment uses client roles on `gateway-service` with the sync switched off.
+What this keeps: one identifier across systems, access managed from the console, the same configuration on both
+services, a least-privilege service account, and every change audited.
 
 ---
 
@@ -413,14 +408,13 @@ Everything above describes what is built. These are the questions still to be de
 
 | # | Item | Why it matters |
 |---|---|---|
-| 1 | **Sign-off on the PRD differences** ([§10.5](#105-differences-from-the-prd)) | The design is built; the PRD owner has not confirmed it |
-| 2 | **Token lifespan.** The realm's access token lives 12 h | The gateway trusts a token until it expires, so a removed role or a deactivated user keeps gateway access for up to 12 h. A shorter lifespan (for example 300 s) closes this; the consoles already renew silently. UAT's value is not known |
-| 3 | **Token audience in this service.** `jwt.audience` is configured but not checked; the signature, issuer and expiry are | The gateway checks the audience. Adding the check here is a small change |
-| 4 | **Production role setup.** Production reads roles from `resource_access.gateway-service.roles` | Check on UAT that console roles are client roles on `gateway-service` there, and that their menu roles are included |
-| 5 | **Existing direct roles.** Users today may hold single-purpose roles such as `INSIGHTS_READ`, granted directly in Keycloak | Decide whether console roles replace them or sit beside them, before go-live, so no one silently loses access |
-| 6 | **Protocol audit** | Uploads and retires are recorded only in the protocol service's log. Decide where the audit belongs |
-| 7 | **Token check in `cce-protocol-service`**, or a network policy so only the gateway can call it | Today any pod in the namespace can call it directly |
-| 8 | **Kubernetes route for this service** | The deployment files have no admin-service route or ingress yet ([deployment-guide.md](deployment-guide.md)) |
-| 9 | **Gateway endpoints without a token check.** The gateway build used locally answers `/api/permissions/**` (including the role sync) without a token | Keep those paths off any public ingress; raise with the gateway team |
-| 10 | **Can a retired protocol be restored?** The protocol API has no such call | Confirm with the protocol service team |
-| 11 | **Not built in this release:** an audit log screen, a read-only auditor role, and enforcement of `facility_scope` (stored and shown only) | Planned for a later release |
+| 1 | **Token lifespan.** The realm's access token lives 12 h | The gateway trusts a token until it expires, so a removed role or a deactivated user keeps gateway access for up to 12 h. A shorter lifespan (for example 300 s) closes this; the consoles already renew silently. UAT's value is not known |
+| 2 | **Token audience in this service.** `jwt.audience` is configured but not checked; the signature, issuer and expiry are | The gateway checks the audience. Adding the check here is a small change |
+| 3 | **Production role setup.** Production reads roles from `resource_access.gateway-service.roles` | Check on UAT that console roles are client roles on `gateway-service` there, and that their menu roles are included |
+| 4 | **Existing direct roles.** Users today may hold single-purpose roles such as `INSIGHTS_READ`, granted directly in Keycloak | Decide whether console roles replace them or sit beside them, before go-live, so no one silently loses access |
+| 5 | **Protocol audit** | Uploads and retires are recorded only in the protocol service's log. Decide where the audit belongs |
+| 6 | **Token check in `cce-protocol-service`**, or a network policy so only the gateway can call it | Today any pod in the namespace can call it directly |
+| 7 | **Kubernetes route for this service** | The deployment files have no admin-service route or ingress yet ([deployment-guide.md](deployment-guide.md)) |
+| 8 | **Gateway endpoints without a token check.** The gateway build used locally answers `/api/permissions/**` (including the role sync) without a token | Keep those paths off any public ingress; raise with the gateway team |
+| 9 | **Can a retired protocol be restored?** The protocol API has no such call | Confirm with the protocol service team |
+| 10 | **Not built in this release:** an audit log screen, a read-only auditor role, and enforcement of `facility_scope` (stored and shown only) | Planned for a later release |
