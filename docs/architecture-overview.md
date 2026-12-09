@@ -93,14 +93,15 @@ copied between the two, so there is nothing to keep in step.
 
 Keycloak holds each user's account, enabled flag and role assignments, plus a few admin-only attributes:
 `facility_scope` (also put on the login token), `cce_system` (a read-only system account), `cce_invite_sent_at` and
-`cce_reset_sent_at`. A user's id in the API is their Keycloak id. Every check reads Keycloak directly on each request,
-so a change applies on the next click.
+`cce_reset_sent_at` (each one's values and default: [data-dictionary.md §7.1](data-dictionary.md#71-on-users)). A user's
+id in the API is their Keycloak id. Every check reads Keycloak directly on each request, so a change applies on the next
+click.
 
 ### 3.2 Roles
 
 A console role is a Keycloak role with the attribute `cce_console_role=true`. Its id is the Keycloak role id. Its
 display name, description, system flag and times are attributes (`cce_display_name`, `cce_description`, `cce_system`,
-`cce_created_at`, `cce_updated_at`). Keycloak's own roles and roles made by hand have no such flag and are not listed,
+`cce_created_at`, `cce_updated_at`; see [data-dictionary.md §7.2](data-dictionary.md#72-on-roles)). Keycloak's own roles and roles made by hand have no such flag and are not listed,
 but their names count as taken.
 
 - **Realm roles or client roles.** `JWT_ROLES_CLAIM_PATH` decides where roles live: `realm_access.roles` means realm
