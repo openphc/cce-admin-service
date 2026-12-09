@@ -187,7 +187,7 @@ sequenceDiagram
 
 | Endpoints | Required |
 |---|---|
-| `/admin/v1/health` | nothing |
+| `/admin/v1/health`, `/actuator/health`, `/actuator/info`, `/actuator/prometheus`, `/actuator/metrics` | nothing |
 | everything else under `/admin/v1/**` | a signed-in user who exists and is enabled in Keycloak, with `SUPER_ADMIN` |
 
 The service checks the token and the caller's roles itself, even though the gateway already did:
@@ -433,7 +433,7 @@ Everything above describes what is built. These are the questions still to be de
 | 4 | **Existing direct roles.** Users today may hold single-purpose roles such as `INSIGHTS_READ`, granted directly in Keycloak | Decide whether console roles replace them or sit beside them, before go-live, so no one silently loses access |
 | 5 | **Protocol audit** | Uploads and retires are recorded only in the protocol service's log. Decide where the audit belongs |
 | 6 | **Token check in `cce-protocol-service`**, or a network policy so only the gateway can call it | Today any pod in the namespace can call it directly |
-| 7 | **Kubernetes route for this service** | The deployment files have no admin-service route or ingress yet ([deployment-guide.md](deployment-guide.md)) |
+| 7 | **Kubernetes route and monitoring for this service** | The deployment files have no admin-service route, ingress, Prometheus scrape job or Grafana dashboard yet; the job and the dashboard file are ready ([deployment-guide.md, Monitoring](deployment-guide.md#monitoring)) |
 | 8 | **Gateway role sync.** gateway-service `release-2.1.0`, which runs on dev, keeps the `cce-gateway` client roles the same as `api_permissions`: it deletes roles without rules and rewrites role descriptions | Agree with the gateway team to switch it off where the admin module runs, or to have the console save a role's rules before the gateway's next reload ([deployment-guide.md](deployment-guide.md#the-gateways-keycloak-role-sync)) |
 | 9 | **Can a retired protocol be restored?** The protocol API has no such call | Confirm with the protocol service team |
 | 10 | **Not built in this release:** an audit log screen, a read-only auditor role, and enforcement of `facility_scope` (stored and shown only) | Planned for a later release |

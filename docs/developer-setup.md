@@ -59,10 +59,12 @@ mvn spring-boot:run
 Runs the Flyway migrations against the configured database, then serves on port `8085` under `/admin/v1`.
 
 - Health: `http://localhost:8085/admin/v1/health` (no token needed)
+- Metrics: `http://localhost:8085/actuator/prometheus` (no token needed)
 - API: described in [api-reference.md](api-reference.md); call it with any HTTP client that sends a Bearer token
 
 | Env var | Default | Notes |
 |---|---|---|
+| `SERVER_PORT` | `8085` | |
 | `DATABASE_URL` | `jdbc:postgresql://localhost:5432/ccedb` | Flyway migrates whatever this points at |
 | `DATABASE_USERNAME` / `DATABASE_PASSWORD` | `cce_user` / `cce_pass` | Local defaults only |
 | `JWT_ISSUER` | `http://localhost:8081/realms/cce` | Must match gateway-service |

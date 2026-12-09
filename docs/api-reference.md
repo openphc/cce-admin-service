@@ -40,6 +40,7 @@ Keycloak is the only store of users, roles and menus. The service's database hol
 - [Payload reference: what each field becomes in Keycloak](#payload-reference-what-each-field-becomes-in-keycloak)
 - [Health](#health)
   - [`GET /admin/v1/health`](#get-adminv1health)
+  - [Actuator](#actuator)
 - [Protocols](#protocols)
 
 ## Who can call what
@@ -53,6 +54,7 @@ JWT again on its own and applies its own role check, so it never relies on the g
 | Endpoints | Required | Otherwise |
 |---|---|---|
 | `/admin/v1/health` | nothing | |
+| `/actuator/health` (with `/liveness` and `/readiness`), `/actuator/info`, `/actuator/prometheus`, `/actuator/metrics` | nothing | |
 | every other `/admin/v1/**` path (users, and roles with their menus and permissions) | a valid token whose user exists and is enabled in Keycloak, and the `SUPER_ADMIN` role | `401` / `403 FORBIDDEN` |
 
 The role check uses the console roles **Keycloak holds for the caller**, read from Keycloak on every request by the token's
@@ -760,6 +762,12 @@ No token needed.
 
 Always `200`. The body is `UP` when a database connection is valid within 2 seconds, otherwise `DEGRADED`. A database outage
 never makes `/health` itself fail, so a load balancer can still read it. It does not check Keycloak.
+
+### Actuator
+
+Outside the base path and open without a token, like the other CCE services: `/actuator/health` (with `/liveness` and `/readiness`), `/actuator/info`, `/actuator/prometheus`, `/actuator/metrics`. Unlike
+`/admin/v1/health`, `/actuator/health` answers `503` when the database is down, which is what Kubernetes probes need. See
+[deployment-guide.md, Monitoring](deployment-guide.md#monitoring).
 
 ---
 

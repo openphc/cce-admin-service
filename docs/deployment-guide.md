@@ -9,6 +9,7 @@ How to deploy `cce-admin-service` (and the console that uses it, `cce-admin-ui`)
 - [Protocol management](#protocol-management)
 - [Configuration](#configuration)
 - [Gateway reload](#gateway-reload)
+- [Monitoring](#monitoring)
 - [CI](#ci)
 - [Database](#database)
 - [First deploy to a new environment](#first-deploy-to-a-new-environment)
@@ -31,8 +32,9 @@ so each environment needs its own UI build, not one shared image with config inj
 Outside local development, both consoles reach `cce-admin-service` only through `gateway-service`. The service is not
 internet-facing: do not expose port `8085` outside the network the gateway sits on.
 
-The only endpoint open without a token is `GET /admin/v1/health` (for monitoring). The service serves no Swagger or
-OpenAPI pages.
+Open without a token: `GET /admin/v1/health` and the actuator endpoints `/actuator/health` (with `/liveness` and `/readiness`), `/actuator/info`, `/actuator/prometheus`, `/actuator/metrics`, the same set as the other CCE services, for Kubernetes probes and Prometheus ([Monitoring](#monitoring)).
+Route only `/admin/v1/**` through the gateway or an ingress; keep `/actuator/**` inside the cluster. The service serves no
+Swagger or OpenAPI pages.
 
 ## Protocol management
 
@@ -58,7 +60,7 @@ The console's Protocols page calls `cce-protocol-service` through the gateway, w
 ## Configuration
 
 Every setting is an environment variable read by `src/main/resources/application.yml`. The defaults are for local
-development only.
+development only. `SERVER_PORT` sets the port (default `8085`).
 
 ### Database connection
 
@@ -154,6 +156,37 @@ deletes it at its next reload, and a description edited in the console is overwr
 on the gateway wherever the admin module manages roles, until this is agreed with the gateway team
 ([architecture-overview.md §11](architecture-overview.md#11-open-items)). The dev environment runs `release-2.1.0` with the
 sync on.
+
+## Monitoring
+
+Set up like the other CCE services (`cce-protocol-service`, `cce-matcher-service`): Spring Boot Actuator with the
+Prometheus registry.
+
+| Endpoint | Use |
+|---|---|
+| `/actuator/health/liveness`, `/actuator/health/readiness` | Kubernetes probes. `/actuator/health` answers `503` when the database is down |
+| `/actuator/prometheus` | Prometheus scrape. Every metric carries the tag `application="cce-admin-service"` |
+| `/actuator/info`, `/actuator/metrics` | Ad hoc checks |
+
+Useful metrics: `http_server_requests_seconds` (by `uri`, `method`, `status`; covers every console call), `hikaricp_connections_*`,
+`jvm_memory_*`, `jvm_threads_*`, `process_cpu_usage`.
+
+**Prometheus.** Add a job to `k8s/base/monitoring/prometheus.yaml` in deploy-scripts, next to the other services:
+
+```yaml
+      - job_name: "cce-admin-service"
+        metrics_path: /actuator/prometheus
+        static_configs:
+          - targets: ["cce-admin-service:8085"]
+```
+
+**Grafana.** The dashboard is [`monitoring/grafana/cce-admin-service.json`](../monitoring/grafana/cce-admin-service.json)
+(uid `cce-admin-service`, data source variable `DS_PROMETHEUS`, like the other dashboards). Copy it into deploy-scripts
+`grafana/dashboards/`. It shows service status, request rate, error rate and latency per endpoint, 4xx/5xx by endpoint,
+the database connection pool, heap, CPU and threads. It reads the Prometheus job name `cce-admin-service`.
+
+**Port.** The default port `8085` is also `cce-intelligence-service`'s default. In Kubernetes each service has its own
+name, so this does not matter; on a single host, set `SERVER_PORT` on one of them.
 
 ## CI
 
