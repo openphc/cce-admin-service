@@ -31,8 +31,8 @@ so each environment needs its own UI build, not one shared image with config inj
 Outside local development, both consoles reach `cce-admin-service` only through `gateway-service`. The service is not
 internet-facing: do not expose port `8085` outside the network the gateway sits on.
 
-Endpoints that are open without a token: `GET /admin/v1/health` (for monitoring) and the API docs at `/swagger-ui.html` and
-`/v3/api-docs`.
+The only endpoint open without a token is `GET /admin/v1/health` (for monitoring). The service serves no Swagger or
+OpenAPI pages.
 
 ## Protocol management
 

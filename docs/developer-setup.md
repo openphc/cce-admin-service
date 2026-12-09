@@ -59,7 +59,7 @@ mvn spring-boot:run
 Runs the Flyway migrations against the configured database, then serves on port `8085` under `/admin/v1`.
 
 - Health: `http://localhost:8085/admin/v1/health` (no token needed)
-- API docs: `http://localhost:8085/swagger-ui.html` (no Authorize button: paste a token into a request header yourself)
+- API: described in [api-reference.md](api-reference.md); call it with any HTTP client that sends a Bearer token
 
 | Env var | Default | Notes |
 |---|---|---|

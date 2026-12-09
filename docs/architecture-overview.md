@@ -185,7 +185,7 @@ sequenceDiagram
 
 | Endpoints | Required |
 |---|---|
-| `/admin/v1/health`, Swagger (`/swagger-ui/**`, `/v3/api-docs/**`) | nothing |
+| `/admin/v1/health` | nothing |
 | `/admin/v1/me` | any signed-in user who exists and is enabled in Keycloak |
 | everything else under `/admin/v1/**` | `SUPER_ADMIN` |
 
@@ -404,6 +404,13 @@ stops the service at startup.
 Reason: the CCE Rwanda UAT and production deployment uses client roles on `gateway-service` with the sync switched off.
 What this keeps: one identifier across systems, access managed from the console, the same configuration on both
 services, a least-privilege service account, and every change audited.
+
+### 10.6 No Swagger
+
+The service serves no Swagger UI or OpenAPI spec. [api-reference.md](api-reference.md) is the contract.
+
+Reason: no other CCE service (gateway, protocol, matcher, collector, insights) serves one, a generated spec with no
+annotations adds little to the API reference, and it would be one more set of paths open without a token.
 
 ---
 

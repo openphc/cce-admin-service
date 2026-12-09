@@ -3,8 +3,8 @@
 Base path: `/admin/v1`. Content type: `application/json` on request and response.
 
 This document is the contract of the service: every endpoint, its fields, its rules and its error codes, with the reason
-behind each rule. The generated Swagger UI (see [Health and Swagger](#health-and-swagger)) shows the same endpoints as a
-live, explorable spec.
+behind each rule. The service serves no Swagger UI or OpenAPI spec
+([architecture-overview.md §10.6](architecture-overview.md#106-no-swagger)).
 
 The service has 19 operations over 12 paths: 7 on users, 9 on roles, plus `GET /me`, `GET /menus` and `GET /health`.
 
@@ -40,9 +40,8 @@ Keycloak is the only store of users, roles and menus. The service's database hol
   - [`GET /admin/v1/roles/:id/permissions`, `PUT /admin/v1/roles/:id/permissions`](#get-adminv1rolesidpermissions-put-adminv1rolesidpermissions)
 - [Menus](#menus)
 - [Payload reference: what each field becomes in Keycloak](#payload-reference-what-each-field-becomes-in-keycloak)
-- [Health and Swagger](#health-and-swagger)
+- [Health](#health)
   - [`GET /admin/v1/health`](#get-adminv1health)
-  - [Swagger / OpenAPI](#swagger--openapi)
 - [Protocols](#protocols)
 
 ## Who can call what
@@ -55,7 +54,7 @@ JWT again on its own and applies its own role check, so it never relies on the g
 
 | Endpoints | Required | Otherwise |
 |---|---|---|
-| `/admin/v1/health`, Swagger | nothing | |
+| `/admin/v1/health` | nothing | |
 | `/admin/v1/me` | a valid token whose user exists and is enabled in Keycloak (no role needed) | `401` / `403` |
 | every other `/admin/v1/**` path (users, roles, menus, permissions) | the same, plus the `SUPER_ADMIN` role | `401` / `403 FORBIDDEN` |
 
@@ -777,7 +776,7 @@ Each UI reads only its own client's list. In the Insights UI, a token with no `m
 
 ---
 
-## Health and Swagger
+## Health
 
 [Back to contents](#contents)
 
@@ -791,12 +790,6 @@ No token needed.
 
 Always `200`. The body is `UP` when a database connection is valid within 2 seconds, otherwise `DEGRADED`. A database outage
 never makes `/health` itself fail, so a load balancer can still read it. It does not check Keycloak.
-
-### Swagger / OpenAPI
-
-Generated from the controllers by springdoc-openapi, outside the base path: `/swagger-ui.html` (UI) and `/v3/api-docs` (JSON).
-Both are open without a token. The spec defines no security scheme, so Swagger UI has no **Authorize** button; to call the API,
-use a client that sends a Bearer token.
 
 ---
 
