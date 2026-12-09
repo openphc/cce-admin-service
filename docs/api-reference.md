@@ -686,7 +686,7 @@ here only to show the values.
   "name": "FACILITY_ADMIN",
   "displayName": "Facility administrator",
   "description": "Manages one facility's staff and data.",
-  "menuKeys": ["dashboard", "admin-users"],
+  "menuKeys": ["dashboard", "admin-protocols"],
   "permissions": [
     { "httpMethod": "GET", "uriPattern": "/v1/protocol/protocol-definitions", "description": "List protocols", "category": "Protocols" }
   ]
@@ -698,7 +698,7 @@ here only to show the values.
 | `username` | Required. 3 to 100 characters: letters, digits and `. _ @ + -`. Example `mira.live` | `POST /users` | Keycloak user, field `username` | Sign-in name. Permanent. Lower-cased |
 | `email` | Required. A valid address, at most 255 | `POST` / `PUT /users` | Keycloak user, field `email` | Where the invitation goes. A changed email is marked unverified and a verification mail is sent |
 | `firstName`, `lastName` | Optional. Free text, at most 100. Blank or missing clears it | `POST` / `PUT /users` | Keycloak user, fields `firstName`, `lastName` | Display name |
-| `facilityScope` | Optional. Free text, at most 255, for example `Kigali`. Blank removes it | `POST` / `PUT /users` | Keycloak user attribute `facility_scope` | Facility or area the user works in. Carried in the token as the claim `facility_scope` |
+| `facilityScope` | Optional. Free text, at most 255, for example `Kigali`. Blank removes it | `POST` / `PUT /users` | Keycloak user attribute `facility_scope` | Facility or area the user works in. Carried in the token as the claim `facility_scope`, a list of one value (`["Kigali"]`) |
 | `roleIds` | Required. A list of Keycloak role ids of existing console roles. `[]` means no roles | `POST /users`, `PUT /users/:id/roles` | The user's Keycloak role mappings (realm roles by default; see `JWT_ROLES_CLAIM_PATH`) | The console roles the user holds. Only the difference is applied |
 | `status` | `ACTIVE` or `INACTIVE` (exact upper case) | `PATCH /users/:id/status` | Keycloak user, field `enabled` | `ACTIVE` is `enabled: true`. `INACTIVE` is `enabled: false` and ends the user's sessions |
 | `name` | Required. `UPPER_SNAKE_CASE`, starting with a letter, at most 100. Examples `FACILITY_ADMIN`, `PROTOCOL_VIEWER` | `POST /roles` | Keycloak role, field `name` | The role's identity. Permanent. Also the `permission_name` of its gateway rules |
@@ -724,17 +724,17 @@ Set by the service, not sent by the caller:
 | Keycloak user | `cce_insights_menus`, `cce_admin_menus` (one value per menu key) | The copy of the user's menus that goes into the token. Written only by this service |
 
 **What the UI receives.** After sign-in, a user whose role `FACILITY_ADMIN` holds the menus `dashboard`, `facilities` and
-`admin-users` gets a token like this (only the relevant claims are shown, with roles in the default location
+`admin-protocols` gets a token like this (only the relevant claims are shown, with roles in the default location
 `realm_access.roles`):
 
 ```json
 {
   "sub": "0b7e1c9a-3d52-4f6e-8a14-2c9d5e7f1b30",
   "preferred_username": "mira.live",
-  "facility_scope": "Kigali",
+  "facility_scope": ["Kigali"],
   "realm_access": { "roles": ["FACILITY_ADMIN"] },
   "cce_insights_menus": ["dashboard", "facilities"],
-  "cce_admin_menus": ["admin-users"]
+  "cce_admin_menus": ["admin-protocols"]
 }
 ```
 
@@ -743,7 +743,7 @@ Set by the service, not sent by the caller:
 | `cce_insights_menus` | Insights UI | Its sidebar. Each value is a menu key, which the UI looks up in its own list of label, icon and path. Keycloak does not keep the order of the values; the UI orders them by its own list |
 | `cce_admin_menus` | Admin console | Its tabs, the same way |
 | `realm_access.roles` | Gateway | The roles it matches against `api_permissions` |
-| `facility_scope` | Services | The user's `facility_scope` attribute |
+| `facility_scope` | Services | The user's `facility_scope` attribute, as a list (the realm's mapper is multi-valued) |
 
 Both claims are in both consoles' tokens (the `cce-profile` scope is on both clients); each UI reads only its own. In the
 Insights UI, a token with no `cce_insights_menus` value shows a "no access" screen.
