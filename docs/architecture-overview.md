@@ -59,12 +59,17 @@ flowchart LR
     KC["Keycloak, realm cce<br/>users, roles, menus, tokens"]
     GW["gateway-service<br/>checks the token and api_permissions"]
     AS["cce-admin-service<br/>Spring Boot :8085"]
+    PS["cce-protocol-service<br/>:8091, protocol definitions"]
+    IS["cce-insights-service<br/>dashboards data"]
     PG[("PostgreSQL ccedb<br/>admin_audit_log, api_permissions")]
 
     AUI -- "1. sign in" --> KC
     AUI -- "2. calls with the token" --> GW
     IUI -- "sign in (menus are in the token)" --> KC
-    GW -- "3. allowed calls" --> AS
+    IUI -- "calls with the token" --> GW
+    GW -- "3. /admin/v1/**" --> AS
+    GW -- "3. /v1/protocol/** (Protocols tab)" --> PS
+    GW -- "/v1/insights/**" --> IS
     AS -- "Keycloak Admin API:<br/>users, roles, menus, emails" --> KC
     AS -- "writes" --> PG
     GW -. "reads api_permissions<br/>at startup and on a timer" .-> PG
@@ -75,7 +80,9 @@ flowchart LR
 2. The console calls the API through `gateway-service`. The gateway checks the token and allows the call only if
    `api_permissions` has a rule for one of the user's roles, that method and that path.
 3. Calls to `/admin/v1/**` reach this service. It checks the token again, reads the caller from Keycloak, and then
-   reads or changes Keycloak and writes the audit row.
+   reads or changes Keycloak and writes the audit row. The admin console's Protocols tab calls
+   `/v1/protocol/**`, which the gateway routes to `cce-protocol-service`, not to this service ([§7](#7-protocol-management)).
+   The Insights UI's data calls (`/v1/insights/**`) go to `cce-insights-service` the same way.
 
 This service never calls `gateway-service`. Every gateway replica loads `api_permissions` at startup and again
 every `PERMISSIONS_REFRESH_INTERVAL` (5 minutes by default in gateway-service `release-2.1.0`), and keeps the rules it
