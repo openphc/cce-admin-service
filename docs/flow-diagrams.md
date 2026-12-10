@@ -166,8 +166,8 @@ sequenceDiagram
 
     User->>UI: sign in (Keycloak, PKCE)
     UI->>KC: authorization code + PKCE
-    KC->>KC: User Attribute mappers copy the user's cce_insights_menus / cce_admin_menus
-    KC-->>UI: access token (claims cce_insights_menus, cce_admin_menus)
+    KC->>KC: the login client's User Attribute mapper copies that console's menus<br/>(cce-insights-ui gets cce_insights_menus, cce-admin-ui gets cce_admin_menus)
+    KC-->>UI: access token (that console's menus claim only)
     UI->>UI: menu keys from its own claim + fixed label/icon/order list in code
     UI->>UI: draw the sidebar. A menu without its key is not drawn, and its screen redirects
     Note over UI,AS: no call to the admin service for menus

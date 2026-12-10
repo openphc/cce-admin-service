@@ -129,8 +129,10 @@ tab) and Insights its 7. Adding or renaming a menu changes `MenuCatalog` and the
   writes them onto the user, split by console: `cce_insights_menus` and `cce_admin_menus`. Only this service writes
   them.
 - **Why the copy.** Keycloak has no standard mapper that puts a role's attributes into the token, but its standard
-  *User Attribute* mapper puts a user's attributes there. Two such mappers in the realm's `cce-profile` scope turn the
-  copies into the token claims `cce_insights_menus` and `cce_admin_menus` ([§10.8](#108-menus-are-role-attributes-copied-onto-users)).
+  *User Attribute* mapper puts a user's attributes there. One such mapper on each console's client turns its copy into a
+  token claim: `cce_insights_menus` on `cce-insights-ui` and `cce_admin_menus` on `cce-admin-ui`, each in that client's
+  dedicated scope. So each console's token carries only its own menus
+  ([§10.8](#108-menus-are-role-attributes-copied-onto-users)).
 - **When the copy is rewritten.**
   - Saving a role's menus rewrites the copy of every user holding that role.
   - Creating a user, or changing a user's roles, rewrites that user's copy.
@@ -453,6 +455,10 @@ contained the menu roles of its menus (a composite role).
   mapper would be code to build and deploy inside Keycloak on every environment.
 - **Rules that keep the copy right:** only this service writes it; every change that affects it rewrites it; the
   periodic re-sync repairs anything missed. Menus are edited only in the console.
+- **Each claim only on its console's client.** The two menus mappers sit in each client's dedicated scope, not in the
+  shared `cce-profile` scope, so the Insights token does not carry the admin menus or the other way round. Another client
+  that should draw a console's menus (for example a test copy of a console) needs the same mapper; the realm script adds
+  it when that client is named ([deployment-guide.md](deployment-guide.md#keycloak-realm-setup-once-per-environment)).
 
 ---
 

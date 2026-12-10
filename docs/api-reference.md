@@ -724,8 +724,10 @@ Set by the service, not sent by the caller:
 | Keycloak user | `cce_insights_menus`, `cce_admin_menus` (one value per menu key) | The copy of the user's menus that goes into the token. Written only by this service |
 
 **What the UI receives.** After sign-in, a user whose role `FACILITY_ADMIN` holds the menus `dashboard`, `facilities` and
-`admin-protocols` gets a token like this (only the relevant claims are shown, with roles in the default location
-`realm_access.roles`):
+`admin-protocols` gets these tokens. Only the relevant claims are shown, with roles in the default location
+`realm_access.roles`. Each console's token carries only its own menus claim.
+
+The Insights UI's token (client `cce-insights-ui`):
 
 ```json
 {
@@ -733,20 +735,33 @@ Set by the service, not sent by the caller:
   "preferred_username": "mira.live",
   "facility_scope": ["Kigali"],
   "realm_access": { "roles": ["FACILITY_ADMIN"] },
-  "cce_insights_menus": ["dashboard", "facilities"],
+  "cce_insights_menus": ["dashboard", "facilities"]
+}
+```
+
+The admin console's token (client `cce-admin-ui`):
+
+```json
+{
+  "sub": "0b7e1c9a-3d52-4f6e-8a14-2c9d5e7f1b30",
+  "preferred_username": "mira.live",
+  "facility_scope": ["Kigali"],
+  "realm_access": { "roles": ["FACILITY_ADMIN"] },
   "cce_admin_menus": ["admin-protocols"]
 }
 ```
 
 | Claim | Used by | Meaning |
 |---|---|---|
-| `cce_insights_menus` | Insights UI | Its sidebar. Each value is a menu key, which the UI looks up in its own list of label, icon and path. Keycloak does not keep the order of the values; the UI orders them by its own list |
-| `cce_admin_menus` | Admin console | Its tabs, the same way |
+| `cce_insights_menus` | Insights UI (only in its token) | Its sidebar. Each value is a menu key, which the UI looks up in its own list of label, icon and path. Keycloak does not keep the order of the values; the UI orders them by its own list |
+| `cce_admin_menus` | Admin console (only in its token) | Its tabs, the same way |
 | `realm_access.roles` | Gateway | The roles it matches against `api_permissions` |
 | `facility_scope` | Services | The user's `facility_scope` attribute, as a list (the realm's mapper is multi-valued) |
 
-Both claims are in both consoles' tokens (the `cce-profile` scope is on both clients); each UI reads only its own. In the
-Insights UI, a token with no `cce_insights_menus` value shows a "no access" screen.
+Where each claim comes from: `cce_insights_menus` is a mapper on the `cce-insights-ui` client and `cce_admin_menus` a mapper
+on the `cce-admin-ui` client (each in that client's dedicated scope), so a console's token never carries the other
+console's menus. `facility_scope` comes from the shared `cce-profile` scope, which both clients have. In the Insights UI, a
+token with no `cce_insights_menus` value shows a "no access" screen.
 
 ---
 

@@ -38,7 +38,7 @@ docker compose up -d
 not create:
 
 1. A **public** client `cce-admin-ui` in realm `cce`, redirect URI `http://localhost:3002/*`.
-2. The realm's user attributes and the `cce-profile` client scope. Run `python3 -I scripts/setup-realm-attributes.py`
+2. The realm's user attributes, the `cce-profile` client scope and each console's menus mapper. Run `python3 -I scripts/setup-realm-attributes.py`
    (safe to re-run). This is required: Keycloak refuses undeclared attributes. A local realm that still has the old
    `menu-<key>` client roles also needs the steps in
    [deployment-guide.md, Moving menus from client roles to attributes](deployment-guide.md#moving-menus-from-client-roles-to-attributes).

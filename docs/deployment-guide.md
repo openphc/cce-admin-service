@@ -112,9 +112,16 @@ Never write the secret into a file in the repository; supply it from the environ
    Keycloak admin login (env `KC`, `REALM`, `KC_ADMIN`, `KC_ADMIN_PASSWORD`) and is safe to re-run. It:
    - declares the admin-only user attributes `facility_scope`, `cce_system` (values `true`/`false` only), `cce_invite_sent_at`
      and `cce_reset_sent_at`, and the multi-valued `cce_insights_menus` and `cce_admin_menus`;
-   - creates the client scope `cce-profile` with three User Attribute mappers (`facility_scope`, `cce_insights_menus`,
-     `cce_admin_menus`, each into the access-token claim of the same name) and adds it as a default scope of
-     `cce-insights-ui` and `cce-admin-ui`.
+   - creates the client scope `cce-profile` with the User Attribute mapper `facility_scope` (into the access-token claim of
+     the same name) and adds it as a default scope of `cce-insights-ui` and `cce-admin-ui`;
+   - adds each console's menus mapper to that console's client only, in its dedicated scope: `cce_insights_menus` on
+     `cce-insights-ui` and `cce_admin_menus` on `cce-admin-ui`. Each console's token then carries only its own menus.
+     To also give other clients a console's menus, for example test copies of the consoles, re-run it with
+     `INSIGHTS_MENU_CLIENT` and `ADMIN_MENU_CLIENT` set to them, after a run with the defaults.
+
+   In a realm set up by an earlier version, where `cce-profile` also carried the two menus mappers, re-running it moves
+   them: it adds the client mappers first, then removes the two from `cce-profile`. No deploy is needed, and users keep
+   their menus; each console's token drops the other console's menus at the next sign-in or token refresh.
 
    This is required. Keycloak refuses undeclared attributes, so without it creating a user with a facility scope fails
    (`502`; the half-created account is removed), and no user's menus can be written, so the consoles show "No access".
