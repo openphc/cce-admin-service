@@ -263,7 +263,7 @@ sequenceDiagram
     UI->>GW: GET /admin/v1/roles, Bearer JWT
     GW->>AS: forward, after the same token and api_permissions check as Flow 6
     AS->>KC: read the caller (the identity check of Flow 6)
-    AS->>KC: list roles (once; the response reuses this read)
+    AS->>KC: list roles (once, the response reuses this read)
     AS->>AS: keep roles flagged cce_console_role, sort by name
     AS->>AS: menu keys from each role's cce_menus attribute
     AS-->>UI: 200 { data: roles, each with menuKeys }
