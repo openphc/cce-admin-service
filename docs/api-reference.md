@@ -62,6 +62,10 @@ The role check uses the console roles **Keycloak holds for the caller**, read fr
 request. A token whose subject is no Keycloak user, or whose user is disabled, gets `403` before any endpoint runs. If Keycloak
 cannot be read, the answer is `502 KEYCLOAK_ERROR`.
 
+The list of roles is read from Keycloak **once per request** and reused by the steps of that request (the caller check, the
+role ids in a request body, the user's roles, the menu copy, the response). It is dropped when the request changes a role,
+and nothing is kept between requests, so every new request reads Keycloak afresh.
+
 `JWT_ROLES_CLAIM_PATH` (default `realm_access.roles`) says where the roles live in Keycloak: realm roles, or
 `resource_access.<client>.roles` for the client roles of one client. Any other value stops the service at startup.
 
@@ -465,13 +469,18 @@ Role response:
 
 ```json
 { "data": { "id": "...", "name": "FACILITY_ADMIN", "displayName": "Facility Administrator",
-  "description": "...", "isSystem": false, "createdAt": "...", "updatedAt": "..." } }
+  "description": "...", "isSystem": false, "createdAt": "...", "updatedAt": "...",
+  "menuKeys": ["dashboard", "facilities"] } }
 ```
+
+`menuKeys` (the menus the role holds, in catalog order) is returned by `GET /roles` and `GET /roles/:id` only. The create and
+update responses leave it out; read it from `GET /roles/:id` or `GET /roles/:id/menus`.
 
 ### `GET /admin/v1/roles` and `GET /admin/v1/roles/:id`
 
-`GET /roles` returns every console role, in the shape above, sorted by `name`. It is not paginated: the set is small.
-`GET /roles/:id` returns one role.
+`GET /roles` returns every console role, in the shape above with `menuKeys`, sorted by `name`. It is not paginated: the set is
+small. The menus come from the same Keycloak read as the roles, so a client needs no further call per role to show them.
+`GET /roles/:id` returns one role, also with `menuKeys`.
 
 ### `POST /admin/v1/roles`
 

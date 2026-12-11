@@ -213,7 +213,8 @@ The service checks the token and the caller's roles itself, even though the gate
 - A caller who reaches the service without passing the gateway (a misconfiguration, direct network access) is still
   refused.
 - It decides on the roles Keycloak holds for the caller **now**, read on every request, not on the roles written in the
-  token. A deactivation or role change applies here on the very next call.
+  token. A deactivation or role change applies here on the very next call. The list of roles is read once per request and
+  reused within it, and nothing is kept between requests.
 - Locally, the admin console's dev server sends `/admin/v1` calls straight to this service, without the gateway; the
   service's own check still refuses a user without `SUPER_ADMIN`.
 

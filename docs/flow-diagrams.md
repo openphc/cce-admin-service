@@ -23,7 +23,7 @@ gateway → admin-service sequence diagram. Every flow below starts after these 
 1. **Token.** Spring Security validates the JWT (signature, issuer, expiry). A missing, invalid or expired token is
    `401 UNAUTHENTICATED`.
 2. **Caller.** `CurrentUserAuthenticationFilter` reads the caller from Keycloak by the token's `sub`, on every request, with no
-   cache: the user, whether they are enabled, and their roles in the location `JWT_ROLES_CLAIM_PATH` names. Only roles flagged
+   cache between requests: the user, whether they are enabled, and their roles in the location `JWT_ROLES_CLAIM_PATH` names. Only roles flagged
    `cce_console_role` count; Keycloak's own roles (`default-roles-*`) and roles made by hand are ignored.
    - No such user, or a disabled one: `403 FORBIDDEN`.
    - Keycloak cannot be read: `502 KEYCLOAK_ERROR`.
@@ -250,8 +250,8 @@ Keycloak is asked for at most 1000 users and 1000 members per role, one call eac
 
 ## Flow 7 — Roles list (a read)
 
-The Roles screen makes 1 + N calls: `GET /admin/v1/roles` once, then `GET /admin/v1/roles/:id/menus` for each role, to show
-that role's menus. No database is read: a role's gateway rules are fetched only by `GET /roles/:id/permissions`.
+The Roles screen makes one call, `GET /admin/v1/roles`, which returns each role with its menus (`menuKeys`). No database is
+read: a role's gateway rules are fetched only by `GET /roles/:id/permissions`.
 
 ```mermaid
 sequenceDiagram
@@ -263,16 +263,11 @@ sequenceDiagram
     UI->>GW: GET /admin/v1/roles, Bearer JWT
     GW->>AS: forward, after the same token and api_permissions check as Flow 6
     AS->>KC: read the caller (the identity check of Flow 6)
-    AS->>KC: list roles
+    AS->>KC: list roles (once; the response reuses this read)
     AS->>AS: keep roles flagged cce_console_role, sort by name
-    AS-->>UI: 200 { data: roles }
-    loop each role (N)
-        UI->>GW: GET /admin/v1/roles/:id/menus
-        GW->>AS: forward
-        AS->>KC: read the caller, list roles (find this one)
-        AS->>AS: menu keys from the role's cce_menus attribute
-        AS-->>UI: 200 { data: { menuKeys } }
-    end
+    AS->>AS: menu keys from each role's cce_menus attribute
+    AS-->>UI: 200 { data: roles, each with menuKeys }
 ```
 
-Each `GET /roles/:id/menus` reads only the caller and the role: the menus are an attribute of the role.
+The whole screen costs the caller reads plus one role list read: the menus are an attribute of each role, already in that list.
+`GET /roles/:id/menus` is still there for reading one role's menus.
