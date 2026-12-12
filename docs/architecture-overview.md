@@ -5,9 +5,6 @@ menus each user sees, and which API calls each role may make. This document desc
 Read it from top to bottom: what the service does, how it fits with the other services, where its data lives, how a
 request is handled, and then the details.
 
-System-wide context (why the services are split, how they coordinate) is in the **cce-common-util** repository's
-[Architecture Overview](../../cce-common-util/docs/architecture-overview.md).
-
 **At a glance:** Spring Boot 4.2.0 (Jackson 3), Java 21, built with Gradle, port 8085, base path `/admin/v1`, 17 operations over 10 paths (users 7,
 roles 9, and `/health`).
 
